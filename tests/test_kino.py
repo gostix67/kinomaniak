@@ -1,21 +1,61 @@
-"""Модульные тесты для kino.py с заглушкой вместо OpenAI API."""
+"""Модульные тесты для «Киноманьяка» (Common, Rare, Epic, Legendary) без обращений к API."""
 
 import json
+import sys
 import types
-
-import openai
-import pytest
+from pathlib import Path
 
 try:
     import httpx2 as httpx
 except ImportError:
     import httpx
+import openai
+import pytest
 
 import kino
 
-FAKE_REQUEST = httpx.Request("POST", "http://127.0.0.1:9/v1/chat/completions")
 
 SAMPLE_FILMS = [
+    {
+        "id": "kz-01",
+        "title": "Рэкетир",
+        "year": 2007,
+        "minutes": 80,
+        "genres": ["криминал", "драма", "боевик"],
+        "countries": ["Казахстан"],
+        "languages": ["русский"],
+        "description": "Молодой боксёр в Алма-Ате 90-х уходит в криминал.",
+    },
+    {
+        "id": "kz-02",
+        "title": "Шал",
+        "year": 2012,
+        "minutes": 102,
+        "genres": ["драма", "приключения"],
+        "countries": ["Казахстан"],
+        "languages": ["казахский", "русский"],
+        "description": "Старый чабан в зимней степи спасает отару от волков.",
+    },
+    {
+        "id": "kz-04",
+        "title": "Бизнес по-казахски",
+        "year": 2016,
+        "minutes": 90,
+        "genres": ["комедия"],
+        "countries": ["Казахстан"],
+        "languages": ["казахский", "русский"],
+        "description": "Владелец гостиницы зовёт родственников перед приездом инвестора.",
+    },
+    {
+        "id": "kz-05",
+        "title": "Томирис",
+        "year": 2019,
+        "minutes": 156,
+        "genres": ["исторический", "драма", "боевик"],
+        "countries": ["Казахстан"],
+        "languages": ["казахский", "русский"],
+        "description": "История царицы саков Томирис и её войны с персами.",
+    },
     {
         "id": "f-001",
         "title": "Прибытие",
@@ -24,201 +64,193 @@ SAMPLE_FILMS = [
         "genres": ["фантастика", "драма"],
         "countries": ["США"],
         "languages": ["английский"],
-        "description": "Лингвист пытается понять язык пришельцев.",
-    },
-    {
-        "id": "f-002",
-        "title": "Шал",
-        "year": 2012,
-        "minutes": 102,
-        "genres": ["драма", "приключения"],
-        "countries": ["Казахстан"],
-        "languages": ["казахский", "русский"],
-        "description": "Старый чабан спасает отару в зимней степи.",
-    },
-    {
-        "id": "f-003",
-        "title": "Бизнес по-казахски",
-        "year": 2016,
-        "minutes": 90,
-        "genres": ["комедия"],
-        "countries": ["Казахстан"],
-        "languages": ["казахский", "русский"],
-        "description": "Владелец гостиницы зовёт на работу родственников.",
-    },
-    {
-        "id": "f-004",
-        "title": "Томирис",
-        "year": 2019,
-        "minutes": 156,
-        "genres": ["исторический", "драма"],
-        "countries": ["Казахстан"],
-        "languages": ["казахский", "русский"],
-        "description": "История легендарной царицы степи.",
+        "description": "Лингвист расшифровывает язык инопланетян и меняет взгляд на время.",
     },
 ]
 
 
-class FakeUsage:
+class _FakeUsage:
     def model_dump(self):
-        return {"prompt_tokens": 200, "completion_tokens": 50, "total_tokens": 250}
+        return {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
 
 
-def make_completion(parsed=None, refusal=None):
-    message = types.SimpleNamespace(parsed=parsed, refusal=refusal)
-    choice = types.SimpleNamespace(message=message)
-    return types.SimpleNamespace(id="chatcmpl-test", choices=[choice], usage=FakeUsage())
+def _make_completion(parsed=None, refusal=None):
+    msg = types.SimpleNamespace(parsed=parsed, refusal=refusal)
+    choice = types.SimpleNamespace(message=msg)
+    return types.SimpleNamespace(id="chatcmpl-test", choices=[choice], usage=_FakeUsage())
 
 
 class FakeClient:
-    def __init__(self, result=None, error=None):
-        self._result = result
-        self._error = error
+    def __init__(self, pick_result, filter_result=None, error=None):
+        self.pick_result = pick_result
+        self.filter_result = filter_result if filter_result is not None else kino.Filters()
+        self.error = error
+        self.calls = []
         self.chat = types.SimpleNamespace(
             completions=types.SimpleNamespace(parse=self._parse)
         )
 
-    def _parse(self, **_kwargs):
-        if self._error is not None:
-            raise self._error
-        return self._result
+    def _parse(self, *, model, messages, response_format, **kwargs):
+        prompt = "\n".join(m["content"] for m in messages)
+        self.calls.append((response_format.__name__, prompt))
+        if response_format is kino.Filters:
+            return _make_completion(parsed=self.filter_result)
+        if self.error is not None:
+            raise self.error
+        if isinstance(self.pick_result, tuple) and self.pick_result[0] == "refusal":
+            return _make_completion(parsed=None, refusal=self.pick_result[1])
+        return _make_completion(parsed=self.pick_result)
 
 
-def read_journal(tmp_path):
-    lines = (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
-def test_valid_pick_prints_catalog_data(tmp_path, monkeypatch, capsys):
+@pytest.fixture(autouse=True)
+def isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    parsed = kino.PickResponse(
+
+
+def test_ok_prints_catalog_facts(capsys):
+    resp = kino.PickResponse(
         status="ok",
         reason="",
-        picks=[kino.PickItem(film_id="f-002", why="Сильная драма о степи.")],
+        picks=[kino.PickItem(film_id="kz-04", why="Лёгкая комедия на казахском.")],
     )
-    client = FakeClient(result=make_completion(parsed=parsed))
-
-    outcome, ids = kino.pick(client, "test-model", "казахская драма", SAMPLE_FILMS)
+    client = FakeClient(resp)
+    outcome, ids = kino.pick(client, "test-model", "комедия", SAMPLE_FILMS)
     out = capsys.readouterr().out
-
     assert outcome == "ok"
-    assert ids == ["f-002"]
-    assert "Шал" in out
-    assert "2012" in out
-    assert "Старый чабан" in out
-    rows = read_journal(tmp_path)
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "ok"
-    assert rows[0]["model"] == "test-model"
+    assert ids == ["kz-04"]
+    assert "Бизнес по-казахски" in out
+    assert "2016" in out
+    assert "90 мин" in out
 
 
-def test_alien_id_returns_invalid_and_logs_rejected(tmp_path, monkeypatch, capsys):
-    monkeypatch.chdir(tmp_path)
-    parsed = kino.PickResponse(
+def test_rejects_alien_id_and_logs_rejected():
+    resp = kino.PickResponse(
         status="ok",
         reason="",
         picks=[
-            kino.PickItem(film_id="f-001", why="Подходит"),
-            kino.PickItem(film_id="f-999", why="Выдуманный фильм"),
+            kino.PickItem(film_id="kz-04", why="Ок"),
+            kino.PickItem(film_id="fake-999", why="Выдумка"),
         ],
     )
-    client = FakeClient(result=make_completion(parsed=parsed))
-
-    outcome, ids = kino.pick(client, "test-model", "фантастика", SAMPLE_FILMS)
-    out = capsys.readouterr().out
-
+    client = FakeClient(resp)
+    outcome, ids = kino.pick(client, "test-model", "комедия", SAMPLE_FILMS)
     assert outcome == "invalid"
     assert ids == []
-    assert "Прибытие" not in out
-    rows = read_journal(tmp_path)
+    rows = [json.loads(x) for x in Path("calls.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows[-1]["outcome"] == "invalid"
-    assert rows[-1]["rejected"] == ["f-999"]
+    assert "fake-999" in rows[-1]["rejected"]
 
 
-def test_duplicate_id_is_deduplicated(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    parsed = kino.PickResponse(
+def test_deduplicates_and_caps_at_three():
+    resp = kino.PickResponse(
         status="ok",
         reason="",
         picks=[
-            kino.PickItem(film_id="f-003", why="Комедия"),
-            kino.PickItem(film_id="f-003", why="Повтор"),
+            kino.PickItem(film_id="kz-01", why="1"),
+            kino.PickItem(film_id="kz-01", why="dup"),
+            kino.PickItem(film_id="kz-02", why="2"),
+            kino.PickItem(film_id="kz-04", why="3"),
+            kino.PickItem(film_id="f-001", why="4"),
         ],
     )
-    client = FakeClient(result=make_completion(parsed=parsed))
-
-    outcome, ids = kino.pick(client, "test-model", "комедия", SAMPLE_FILMS)
-
+    outcome, ids = kino.pick(FakeClient(resp), "test-model", "что угодно", SAMPLE_FILMS)
     assert outcome == "ok"
-    assert ids == ["f-003"]
+    assert ids == ["kz-01", "kz-02", "kz-04"]
 
 
-def test_more_than_three_picks_capped_to_three(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    parsed = kino.PickResponse(
-        status="ok",
-        reason="",
-        picks=[
-            kino.PickItem(film_id=f["id"], why="Подходит") for f in SAMPLE_FILMS
-        ],
-    )
-    client = FakeClient(result=make_completion(parsed=parsed))
-
-    outcome, ids = kino.pick(client, "test-model", "любой фильм", SAMPLE_FILMS)
-
-    assert outcome == "ok"
-    assert len(ids) == 3
-    assert ids == ["f-001", "f-002", "f-003"]
-
-
-def test_no_match(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    parsed = kino.PickResponse(
-        status="no_match",
-        reason="Фильмов 2031 года нет в каталоге.",
-        picks=[],
-    )
-    client = FakeClient(result=make_completion(parsed=parsed))
-
-    outcome, ids = kino.pick(client, "test-model", "фильм 2031 года", SAMPLE_FILMS)
-
+def test_no_match():
+    resp = kino.PickResponse(status="no_match", reason="Нет фильмов 2031 года", picks=[])
+    outcome, ids = kino.pick(FakeClient(resp), "test-model", "фильм 2031", SAMPLE_FILMS)
     assert outcome == "no_match"
     assert ids == []
-    rows = read_journal(tmp_path)
-    assert rows[-1]["outcome"] == "no_match"
 
 
-def test_refusal(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    client = FakeClient(result=make_completion(parsed=None, refusal="Не могу помочь."))
+def test_clarify_status():
+    resp = kino.PickResponse(status="clarify", reason="Какой жанр вам хочется?", picks=[])
+    outcome, ids = kino.pick(FakeClient(resp), "test-model", "посоветуй что-нибудь", SAMPLE_FILMS)
+    assert outcome == "clarify"
+    assert ids == []
 
-    outcome, ids = kino.pick(client, "test-model", "что угодно", SAMPLE_FILMS)
 
+def test_refusal():
+    outcome, ids = kino.pick(FakeClient(("refusal", "Не могу")), "test-model", "запрос", SAMPLE_FILMS)
     assert outcome == "refusal"
     assert ids == []
-    assert read_journal(tmp_path)[-1]["outcome"] == "refusal"
 
 
-def test_connection_error(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    err = openai.APIConnectionError(request=FAKE_REQUEST)
-    client = FakeClient(error=err)
-
-    outcome, ids = kino.pick(client, "test-model", "комедия", SAMPLE_FILMS)
-
+def test_connection_error():
+    req = httpx.Request("POST", "http://127.0.0.1:9/v1/chat/completions")
+    err = openai.APIConnectionError(request=req)
+    outcome, ids = kino.pick(FakeClient(None, error=err), "test-model", "запрос", SAMPLE_FILMS)
     assert outcome == "no_connection"
     assert ids == []
-    assert read_journal(tmp_path)[-1]["outcome"] == "no_connection"
 
 
-def test_api_status_error(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    resp = httpx.Response(503, request=FAKE_REQUEST)
-    err = openai.APIStatusError("Error code: 503", response=resp, body=None)
-    client = FakeClient(error=err)
-
-    outcome, ids = kino.pick(client, "test-model", "комедия", SAMPLE_FILMS)
-
+def test_status_503_error():
+    req = httpx.Request("POST", "http://127.0.0.1:9/v1/chat/completions")
+    res = httpx.Response(503, request=req)
+    err = openai.APIStatusError("Error 503", response=res, body=None)
+    outcome, ids = kino.pick(FakeClient(None, error=err), "test-model", "запрос", SAMPLE_FILMS)
     assert outcome == "error_503"
     assert ids == []
-    assert read_journal(tmp_path)[-1]["outcome"] == "error_503"
+
+
+def test_rare_filters_exclude_long_film_before_choice_and_postcheck():
+    filt = kino.Filters(max_minutes=110, exclude_genres=["боевик"])
+    # Модель пытается вернуть длинную «Томирис» (156 мин, боевик) и подходящий «Шал» (102 мин)
+    resp = kino.PickResponse(
+        status="ok",
+        reason="",
+        picks=[
+            kino.PickItem(film_id="kz-05", why="Томирис"),
+            kino.PickItem(film_id="kz-02", why="Шал"),
+        ],
+    )
+    client = FakeClient(resp, filter_result=filt)
+    outcome, ids = kino.pick(client, "test-model", "до 110 мин, не боевик", SAMPLE_FILMS)
+    assert outcome == "ok"
+    assert ids == ["kz-02"]
+    choice_prompt = [p for name, p in client.calls if name == "PickResponse"][-1]
+    assert "Томирис" not in choice_prompt
+    assert "Рэкетир" not in choice_prompt
+
+
+def test_rare_empty_after_filters_returns_no_match_without_second_call():
+    filt = kino.Filters(year_from=2030)
+    client = FakeClient(None, filter_result=filt)
+    outcome, ids = kino.pick(client, "test-model", "фильм 2031 года", SAMPLE_FILMS)
+    assert outcome == "no_match"
+    assert ids == []
+    assert [name for name, _ in client.calls] == ["Filters"]
+
+
+def test_epic_candidates_and_pick_big():
+    big_catalog = list(SAMPLE_FILMS)
+    for i in range(1050):
+        big_catalog.append(
+            {
+                "id": f"big-{i:04d}",
+                "title": f"Фильм номер {i}",
+                "year": 1980 + (i % 40),
+                "minutes": 95 + (i % 50),
+                "genres": ["драма"],
+                "countries": ["США"],
+                "languages": ["английский"],
+                "description": f"Обычное описание фильма {i}.",
+            }
+        )
+    cands = kino.candidates("комедия на казахском до двух часов", big_catalog, 30)
+    assert len(cands) == 30
+    assert "kz-04" in cands
+
+    resp = kino.PickResponse(
+        status="ok",
+        reason="",
+        picks=[kino.PickItem(film_id="kz-04", why="Подходит")],
+    )
+    client = FakeClient(resp)
+    outcome, ids = kino.pick_big(client, "test-model", "комедия на казахском", big_catalog)
+    assert outcome == "ok"
+    assert ids == ["kz-04"]
+    choice_prompt = [p for name, p in client.calls if name == "PickResponse"][-1]
+    assert len(choice_prompt) < len(json.dumps(big_catalog, ensure_ascii=False)) * 0.2

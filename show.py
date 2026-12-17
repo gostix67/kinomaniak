@@ -1,4 +1,4 @@
-"""Журнал вызовов из calls.jsonl: исход, токены, секунды и цена.
+"""Журнал вызовов из calls.jsonl: исход, шаг, токены, секунды и цена.
 
 uv run show.py        последние 10 вызовов и итог по всему журналу
 uv run show.py all    все вызовы
@@ -6,7 +6,7 @@ uv run show.py all    все вызовы
 
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -23,17 +23,17 @@ def reasoning(usage):
 
 def table(rows):
     print(
-        f"{'время':8}  {'модель':14}  {'исход':13}  {'вход':>6}  {'выход':>5}  "
-        f"{'рассуждения':>11}  {'сек':>5}  {'$':>8}"
+        f"{'время':8}  {'модель':16}  {'шаг':7}  {'исход':12}  {'вход':>6}  {'выход':>5}  "
+        f"{'сек':>5}  {'$':>8}"
     )
     for row in rows:
         usage = row.get("usage") or {}
         print(
-            f"{row.get('time', ''):8}  {str(row.get('model', ''))[:14]:14}  "
-            f"{str(row.get('outcome', ''))[:13]:13}  "
+            f"{row.get('time', ''):8}  {str(row.get('model', ''))[:16]:16}  "
+            f"{str(row.get('step', 'choice'))[:7]:7}  "
+            f"{str(row.get('outcome', ''))[:12]:12}  "
             f"{usage.get('prompt_tokens', 0):>6}  "
             f"{usage.get('completion_tokens', 0):>5}  "
-            f"{reasoning(usage):>11}  "
             f"{row.get('seconds', 0):>5}  "
             f"{row.get('usd', 0):>8.5f}"
         )
@@ -53,7 +53,7 @@ def summary(rows):
 
     print()
     print(
-        f"Вызовов: {len(rows)} ("
+        f"Вызовов всего: {len(rows)} ("
         + ", ".join(f"{name} {count}" for name, count in outcomes.most_common())
         + ")"
     )
@@ -62,17 +62,32 @@ def summary(rows):
         f"Токенов всего: вход {total_in}, выход {total_out}, из них рассуждения {total_reasoning}"
     )
     print(
-        f"В среднем на запрос: вход {avg_in} токенов, выход {avg_out} токенов, {avg_sec} с"
+        f"В среднем на вызов: вход {avg_in} токенов, выход {avg_out} токенов, {avg_sec} с"
     )
     print(f"Стоимость всего журнала: ${usd:.4f}")
     if rows:
-        print(f"Средняя стоимость 1 запроса: ${usd / len(rows):.6f}")
-        # Оценка стоимости того же объёма токенов на облачной gpt-6-luna ($0.10 / $0.50 за 1M)
         luna_one = (avg_in * 0.10 + avg_out * 0.50) / 1_000_000
         print(
-            f"Для сравнения: на облачной gpt-6-luna такой запрос стоил бы ~${luna_one:.6f} "
-            f"(10 000 запросов: ~${luna_one * 10_000:.2f})"
+            f"Для сравнения: на облачной gpt-6-luna такой вызов стоил бы ~${luna_one:.6f} "
+            f"(10 000 вызовов: ~${luna_one * 10_000:.2f})"
         )
+
+    by_model = defaultdict(list)
+    for r in rows:
+        by_model[str(r.get("model", "unknown"))].append(r)
+
+    if len(by_model) >= 1:
+        print("\nПо моделям:")
+        for m, mrows in sorted(by_model.items()):
+            choice_rows = [r for r in mrows if r.get("step", "choice") != "filters"]
+            mc = Counter(r.get("outcome") for r in choice_rows)
+            m_in = sum((r.get("usage") or {}).get("prompt_tokens", 0) for r in mrows)
+            m_out = sum((r.get("usage") or {}).get("completion_tokens", 0) for r in mrows)
+            m_sec = round(sum(r.get("seconds", 0) for r in choice_rows) / len(choice_rows), 2) if choice_rows else 0.0
+            print(
+                f"  - {m}: всего строк {len(mrows)}, choice {len(choice_rows)} {dict(mc)}, "
+                f"вход {m_in}, выход {m_out}, ср. время choice {m_sec} с"
+            )
 
 
 def main():
