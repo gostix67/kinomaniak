@@ -6,6 +6,7 @@
 
 import json
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -78,6 +79,8 @@ def main():
         else:
             print(f"   -> Результат: outcome={outcome}, ids={ids}")
         print()
+        if idx < len(queries):
+            time.sleep(5)
 
     print("=" * 50)
     print(f"Модель: {model}")

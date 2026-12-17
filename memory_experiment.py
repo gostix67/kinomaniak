@@ -1,4 +1,4 @@
-"""Опыт с памятью модели (без каталога в контексте).
+﻿"""Опыт с памятью модели (без каталога в контексте).
 
 Спрашивает модель год выхода и длительность в минутах для 10 фильмов из films.json
 без передачи каталога и кодом сверяет ответы с реальными фактами из каталога.
@@ -8,6 +8,7 @@
 """
 
 import sys
+import time
 from pydantic import BaseModel
 
 from kino import load_catalog, make_client
@@ -60,7 +61,6 @@ def main():
                 ],
                 response_format=FilmFacts,
                 max_completion_tokens=150,
-                reasoning_effort="none",
             )
             facts = completion.choices[0].message.parsed
             pred_year = facts.year if facts else None
@@ -89,6 +89,7 @@ def main():
         cat_str = f"{film['year']} / {film['minutes']} мин"
         pred_str = f"{pred_year} / {pred_min} мин"
         print(f"| {title[:28]:<28} | {cat_str:<19} | {pred_str:<19} | {status:<16} |")
+        time.sleep(4)
 
     print()
     print(f"Проверено фильмов: {len(sample)}")
@@ -99,3 +100,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

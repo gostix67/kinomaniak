@@ -1,4 +1,4 @@
-"""AI-рекомендатель фильмов «Киноманьяк».
+﻿"""AI-рекомендатель фильмов «Киноманьяк».
 
 Запуск из командной строки:
     uv run kino.py "Посоветуй фильм как Интерстеллар, но не про космос"
@@ -107,7 +107,6 @@ def pick(client, model, query, films):
             ],
             response_format=PickResponse,
             max_completion_tokens=LIMIT,
-            reasoning_effort="none",
         )
     except openai.APIConnectionError:
         print("Нет связи с сервером модели.")
@@ -216,3 +215,4 @@ if __name__ == "__main__":
     client_obj, model_name = make_client()
     catalog = load_catalog()
     pick(client_obj, model_name, user_query, catalog)
+
