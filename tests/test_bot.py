@@ -25,3 +25,9 @@ def test_followup_more_exclusion_and_reset():
     assert calls[-1][1] == ["3"]
     chat.answer("/reset", films, recommend)
     assert chat.answer("комедия", films, recommend) == "Первый"
+
+
+def test_vague_request_asks_one_question_before_model():
+    chat = Conversation()
+    assert chat.answer("Что посмотреть?", [], None).count("?") == 1
+    assert chat.pending

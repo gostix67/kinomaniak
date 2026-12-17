@@ -64,7 +64,6 @@ def main():
     non_nineties = by_predicate(lambda f: not (1990 <= f.get("year", 0) <= 1999))
     france_ids = by_predicate(lambda f: "Франция" in (f.get("countries") or []))
     korea_ids = by_predicate(lambda f: "Южная Корея" in (f.get("countries") or []))
-    japan_ids = by_predicate(lambda f: "Япония" in (f.get("countries") or []))
 
     interstellar = find_ids("Интерстеллар")
     arrival_inc = find_ids("Прибытие", "Начало", "Вечное сияние чистого разума", "Матрица", "Престиж")
@@ -81,7 +80,7 @@ def main():
             return {"query": query, "expect": {"no_match": True}}
         exp = {}
         if must:
-            exp["must"] = list(dict.fromkeys(must))
+            exp["must"] = [i for i in dict.fromkeys(must) if i not in (forbid or [])]
         if forbid:
             exp["forbid"] = list(dict.fromkeys(forbid))
         if not exp:
@@ -98,7 +97,7 @@ def main():
         make_q(
             "Что посмотреть с мамой на казахском, до двух часов, но не боевик",
             must=kz_short_no_action,
-            forbid=list(set(action_ids + long_over_120)),
+            forbid=sorted(set(action_ids + long_over_120)),
         ),
         make_q(
             "Исторический фильм про легендарную царицу саков из Казахстана",
@@ -133,7 +132,7 @@ def main():
         make_q(
             "Қазақстандық кино, боевик емес және екі сағаттан қысқа",
             must=kz_short_no_action,
-            forbid=list(set(action_ids + long_over_120)),
+            forbid=sorted(set(action_ids + long_over_120)),
         ),
         # 11-16: запросы с отрицанием (не / без / кроме) и жёсткими фильтрами
         make_q(
@@ -154,7 +153,7 @@ def main():
         make_q(
             "Короткая комедия до двух часов, без боевика",
             must=short_comedies,
-            forbid=list(set(long_over_120 + action_ids)),
+            forbid=sorted(set(long_over_120 + action_ids)),
         ),
         make_q(
             "Драма на казахском языке, не комедия",
@@ -178,7 +177,7 @@ def main():
         make_q(
             "Фильм 1990-х годов, который стал культовой классикой",
             must=nineties_ids or drama_ids,
-            forbid=non_nineties[:10],
+            forbid=non_nineties,
         ),
         make_q(
             "Современный фильм 2015 года или новее с высоким драматизмом",
@@ -194,7 +193,7 @@ def main():
         ),
         make_q(
             "Японский анимационный шедевр про девочку в мире духов",
-            must=japan_ids or find_ids("Унесённые призраками") or anim_ids,
+            must=find_ids("Унесённые призраками"),
         ),
         make_q(
             "Фильм до 105 минут, который можно успеть посмотреть перед сном",

@@ -254,3 +254,43 @@ def test_epic_candidates_and_pick_big():
     assert ids == ["kz-04"]
     choice_prompt = [p for name, p in client.calls if name == "PickResponse"][-1]
     assert len(choice_prompt) < len(json.dumps(big_catalog, ensure_ascii=False)) * 0.2
+
+
+def test_filter_failure_stops_before_choice(monkeypatch):
+    client = FakeClient(None)
+    monkeypatch.setattr(client.chat.completions, "parse",
+                        lambda **kwargs: _make_completion(refusal="отказ"))
+    assert kino.pick(client, "test", "короткая драма", SAMPLE_FILMS) == ("refusal", [])
+    rows = Path("calls.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1
+    assert json.loads(rows[0])["outcome"] == "refusal"
+
+
+def test_unknown_duration_and_year_fail_closed():
+    assert not kino.matches_filters({}, kino.Filters(max_minutes=95))
+    assert not kino.matches_filters({}, kino.Filters(year_from=1980))
+    assert not kino.matches_filters({}, kino.Filters(year_to=2024))
+
+
+def test_filter_vocabulary_and_logged_selection():
+    result = kino.PickResponse(status="ok", reason="", picks=[
+        kino.PickItem(film_id="kz-02", why="Приключения")])
+    client = FakeClient(result)
+    kino.pick(client, "test", "фильм", SAMPLE_FILMS)
+    assert "приключения" in client.calls[0][1]
+    rows = Path("calls.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(rows[-1])["shown_ids"] == ["kz-02"]
+
+
+def test_empty_selection_logs_one_actual_call():
+    client = FakeClient(None, filter_result=kino.Filters(year_from=2200))
+    assert kino.pick(client, "test", "2200", SAMPLE_FILMS) == ("no_match", [])
+    rows = Path("calls.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1
+    assert json.loads(rows[0])["step"] == "filters"
+
+
+def test_consistent_expectations():
+    for item in kino.load_catalog(Path(kino.__file__).with_name("queries.json")):
+        expect = item["expect"]
+        assert not set(expect.get("must", [])) & set(expect.get("forbid", []))

@@ -16,7 +16,7 @@ from typing import Literal
 import openai
 from dotenv import load_dotenv
 from openai import OpenAI
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1"
@@ -63,9 +63,9 @@ class Filters(BaseModel):
     max_minutes: int | None = None
     year_from: int | None = None
     year_to: int | None = None
-    languages: list[str] = Field(default_factory=list)
-    exclude_genres: list[str] = Field(default_factory=list)
-    must_genres: list[str] = Field(default_factory=list)
+    languages: list[str] | None = None
+    exclude_genres: list[str] | None = None
+    must_genres: list[str] | None = None
 
 
 class PickItem(BaseModel):
@@ -105,13 +105,13 @@ def matches_filters(film: dict, filters: Filters) -> bool:
     genres = film.get("genres") or []
 
     if filters.max_minutes is not None and filters.max_minutes > 0:
-        if isinstance(minutes, (int, float)) and minutes > filters.max_minutes:
+        if not isinstance(minutes, (int, float)) or minutes > filters.max_minutes:
             return False
     if filters.year_from is not None:
-        if isinstance(year, (int, float)) and year < filters.year_from:
+        if not isinstance(year, (int, float)) or year < filters.year_from:
             return False
     if filters.year_to is not None:
-        if isinstance(year, (int, float)) and year > filters.year_to:
+        if not isinstance(year, (int, float)) or year > filters.year_to:
             return False
     if filters.languages:
         if not any(_matches_word(lang, languages) for lang in filters.languages):
@@ -150,6 +150,7 @@ def log_call(
     completion=None,
     rejected=None,
     step="choice",
+    shown_ids=None,
 ):
     row = {
         "time": time.strftime("%H:%M:%S"),
@@ -159,8 +160,10 @@ def log_call(
         "outcome": outcome,
         "seconds": round(time.time() - started, 1),
     }
-    if rejected:
-        row["rejected"] = list(rejected)
+    if outcome == "invalid":
+        row["rejected"] = list(rejected or [])
+    if step == "choice":
+        row["shown_ids"] = shown_ids or []
     if completion is not None:
         comp_id = getattr(completion, "id", None)
         if comp_id:
@@ -182,15 +185,25 @@ def log_call(
         file.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def extract_filters(client, model, query) -> tuple[Filters, str | None]:
+def extract_filters(client, model, query, films):
     """Шаг 1 (Rare): извлекает жёсткие фильтры из запроса схемой Filters."""
+    vocabulary = {
+        key: sorted({value for film in films for value in film.get(key, [])})
+        for key in ("genres", "languages")
+    }
+    instructions = FILTER_INSTRUCTIONS + (
+        "\nИспользуй названия из словаря каталога. Если указан отсутствующий жанр "
+        "или язык, сохрани его дословно. Год действия сюжета не означает год выпуска. "
+        "Не считай страну требованием к языку. Словарь: "
+        + json.dumps(vocabulary, ensure_ascii=False)
+    )
     logged_req = f"<запрос>{query}</запрос>"
     started = time.time()
     try:
         completion = client.chat.completions.parse(
             model=model,
             messages=[
-                {"role": "system", "content": FILTER_INSTRUCTIONS},
+                {"role": "system", "content": instructions},
                 {"role": "user", "content": logged_req},
             ],
             response_format=Filters,
@@ -204,57 +217,60 @@ def extract_filters(client, model, query) -> tuple[Filters, str | None]:
         outcome = f"error_{error.status_code}"
         log_call(model, logged_req, outcome, started, step="filters")
         return Filters(), outcome
-    except (openai.LengthFinishReasonError, ValidationError):
+    except openai.LengthFinishReasonError as error:
+        log_call(model, logged_req, "length", started, error.completion, step="filters")
+        return Filters(), "length"
+    except ValidationError:
         log_call(model, logged_req, "invalid", started, step="filters")
-        return Filters(), None
+        return Filters(), "invalid"
 
-    message = completion.choices[0].message
-    if message.refusal or message.parsed is None:
-        log_call(model, logged_req, "invalid", started, completion, step="filters")
-        return Filters(), None
+    message = completion.choices[0].message if completion.choices else None
+    if not message or message.refusal or message.parsed is None:
+        outcome = "refusal" if message and message.refusal else "invalid"
+        log_call(model, logged_req, outcome, started, completion, step="filters")
+        return Filters(), outcome
 
-    log_call(model, logged_req, "ok", started, completion, step="filters")
-    return message.parsed, None
+    filters = message.parsed
+    outcome = "ok" if any(matches_filters(f, filters) for f in films) else "no_match"
+    log_call(model, logged_req, outcome, started, completion, step="filters")
+    return filters, None
 
 
 def pick(client, model, query, films, *, use_filters=True):
-    """Подбирает 1-3 фильма из переданного списка films и печатает результат.
-
-    Двухшаговый пайплайн (Rare / Legendary):
-    1. Извлечение Filters и программная фильтрация каталога.
-    2. Выбор 1-3 фильмов из отфильтрованного каталога со строгой проверкой id и условий.
-    """
+    """Проверяет ограничения, выбирает фильмы и возвращает (исход, показанные id)."""
+    query = query.replace("<", "&lt;").replace(">", "&gt;")
     by_id = {str(film["id"]): film for film in films}
-
+    filters = Filters()
     if use_filters:
-        filters, filter_err = extract_filters(client, model, query)
-        if filter_err is not None:
-            if filter_err == "no_connection":
-                print("Нет связи с сервером модели.")
-            else:
-                print(f"Ошибка API на шаге фильтров ({filter_err}).")
-            logged_fail = f"<каталог>{len(films)} фильмов</каталог>\n<запрос>{query}</запрос>"
-            log_call(model, logged_fail, filter_err, time.time(), step="choice")
-            return filter_err, []
-        filtered_films = apply_filters(films, filters)
-    else:
-        filters = Filters()
-        filtered_films = list(films)
+        filters, error = extract_filters(client, model, query, films)
+        if error:
+            messages = {
+                "no_connection": "Нет связи с сервером модели.",
+                "refusal": "Модель отказалась разбирать запрос.",
+                "length": "Ответ с условиями обрезан.",
+                "invalid": "Не удалось разобрать условия запроса.",
+            }
+            print(messages.get(error, f"Ошибка API на шаге фильтров ({error})."))
+            return error, []
+
+    filtered_films = apply_filters(films, filters)
+    if not filtered_films:
+        print("Подходящих фильмов по этим условиям нет.")
+        return "no_match", []
+
+    # Ограничиваем объём только для локального контекста Ollama в 4096 токенов.
+    if use_filters and model == DEFAULT_MODEL and len(filtered_films) > 13:
+        shortlist = candidates(query, filtered_films, limit=13)
+        filtered_films = [by_id[str(fid)] for fid in shortlist]
 
     filtered_ids = [film["id"] for film in filtered_films]
     filtered_by_id = {str(film["id"]): film for film in filtered_films}
 
     logged_request = (
         f"<каталог>{len(filtered_films)} из {len(films)} фильмов, id: "
-        f"{json.dumps(filtered_ids[:50], ensure_ascii=False)}</каталог>\n"
+        f"{json.dumps(filtered_ids, ensure_ascii=False)}</каталог>\n"
         f"<запрос>{query}</запрос>"
     )
-
-    if not filtered_films:
-        started = time.time()
-        print("Подходящих фильмов не найдено: ни один фильм каталога не прошёл фильтры.")
-        log_call(model, logged_request, "no_match", started, step="choice")
-        return "no_match", []
 
     user_content = (
         f"<каталог>{json.dumps(filtered_films, ensure_ascii=False)}</каталог>\n"
@@ -298,6 +314,10 @@ def pick(client, model, query, films, *, use_filters=True):
         log_call(model, logged_request, "invalid", started, step="choice")
         return "invalid", []
 
+    if not completion.choices:
+        log_call(model, logged_request, "invalid", started, completion)
+        print("Сервер вернул пустой ответ.")
+        return "invalid", []
     message = completion.choices[0].message
     if message.refusal:
         print(f"Модель отказалась отвечать: {message.refusal}")
@@ -308,6 +328,12 @@ def pick(client, model, query, films, *, use_filters=True):
     if parsed is None:
         print("Не удалось разобрать ответ модели.")
         log_call(model, logged_request, "invalid", started, completion, step="choice")
+        return "invalid", []
+
+    if (parsed.status == "ok") != bool(parsed.picks):
+        print("Список фильмов противоречит статусу ответа.")
+        rejected = [item.film_id for item in parsed.picks if item.film_id not in by_id]
+        log_call(model, logged_request, "invalid", started, completion, rejected)
         return "invalid", []
 
     if parsed.status == "clarify":
@@ -366,7 +392,7 @@ def pick(client, model, query, films, *, use_filters=True):
         if why:
             print(f"   Почему подходит: {why}")
 
-    log_call(model, logged_request, "ok", started, completion, step="choice")
+    log_call(model, logged_request, "ok", started, completion, shown_ids=shown_ids)
     return "ok", shown_ids
 
 
@@ -390,6 +416,10 @@ _HINT_SYNONYMS = {
     "күлкі": ("комедия",),
     "отбас": ("семейный", "комедия", "драма"),
     "космос": ("фантастика",),
+    "қасқыр": ("волк",),
+    "қыста": ("зим",),
+    "патшайым": ("цариц",),
+    "жоңғар": ("джунгар",),
     "батыр": ("исторический", "военный"),
     "соғыс": ("военный", "исторический"),
     "мамой": ("семейный", "комедия", "драма"),
@@ -401,8 +431,10 @@ def _tokenize(text: str) -> list[str]:
     return [t for t in raw if len(t) >= 2 and t not in _STOPWORDS]
 
 
-def candidates(query: str, films: list[dict], limit: int = 30) -> list:
+def candidates(query: str, films: list[dict], limit: int = 30, *, k=None) -> list:
     """Отбирает до `limit` кандидатов (id фильмов) из каталога без обращения к LLM."""
+    if k is not None:
+        limit = k
     if not films or limit <= 0:
         return []
     limit = min(limit, len(films))
@@ -426,13 +458,16 @@ def candidates(query: str, films: list[dict], limit: int = 30) -> list:
 
     extra_hints = []
     for key, vals in _HINT_SYNONYMS.items():
-        if key in q_low:
+        if any(token.startswith(key) for token in tokens):
             extra_hints.extend(vals)
 
     negated = set()
     for m in re.finditer(r"(?:^|\s)(?:не|без|кроме|емес|жоқ)\s+([a-zа-яёәғқңөұүһі]{3,})", q_low):
         w = m.group(1)
         negated.add(w[:5] if len(w) >= 5 else w)
+
+    for match in re.finditer(r"\bне про (\w+)|\b(\w+) (?:емес|жоқ)\b", q_low):
+        negated.add((match[1] or match[2])[:5])
 
     scored = []
     for idx, film in enumerate(films):
@@ -497,7 +532,9 @@ def pick_big(client, model, query, films, limit: int = 30):
     return pick(client, model, query, cand_films)
 
 
-def make_client():
+def make_client(*, local=False):
+    if local:
+        return OpenAI(base_url=DEFAULT_BASE_URL, api_key="ollama", timeout=180), DEFAULT_MODEL
     load_dotenv()
     base_url = os.getenv("OPENAI_BASE_URL") or DEFAULT_BASE_URL
     api_key = os.getenv("OPENAI_API_KEY") or "ollama"
@@ -514,6 +551,8 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
+    local = "--local" in args
+    args = [a for a in args if a != "--local"]
     use_big = False
     if "--big" in args:
         use_big = True
@@ -522,7 +561,7 @@ if __name__ == "__main__":
         print('Использование: uv run kino.py [--big] "ваш запрос"')
         sys.exit(1)
     user_query = " ".join(args)
-    client_obj, model_name = make_client()
+    client_obj, model_name = make_client(local=local)
     if use_big:
         catalog = load_catalog("films_big.json")
         pick_big(client_obj, model_name, user_query, catalog)

@@ -29,6 +29,10 @@ class Conversation:
             self.pending = False
             self.excluded.clear()
             return "Какой фильм ищете? Укажите жанр, язык или сколько есть времени."
+        if command.rstrip("?! .") in {"что посмотреть", "посоветуй фильм", "посоветуй кино", "кино", "фильм"}:
+            self.query = text
+            self.pending = True
+            return "Какой жанр?"
         watched = re.fullmatch(r"уже смотрел[аи]?\s+(.+)", text, re.I)
         if watched:
             title = watched[1].strip(' «»"').casefold()
