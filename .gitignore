@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 .env
 .aider*.md
+bot_calls.jsonl

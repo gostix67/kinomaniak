@@ -7,11 +7,12 @@
     uv run memory_experiment.py
 """
 
+import argparse
 import sys
 import time
 from pydantic import BaseModel
 
-from kino import load_catalog, make_client
+from kino import DEFAULT_MODEL, load_catalog, make_client
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -23,13 +24,16 @@ class FilmFacts(BaseModel):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--local", action="store_true", help="использовать локальную Ollama")
+    args = parser.parse_args()
     films = load_catalog()
     # Берём первые 5 казахстанских фильмов + 5 зарубежных/российских фильмов из каталога
     kz = [f for f in films if "Казахстан" in f["countries"]][:5]
     other = [f for f in films if "Казахстан" not in f["countries"]][:5]
     sample = (kz + other)[:10]
 
-    client, model = make_client()
+    client, model = make_client(local=args.local)
     print(f"Модель: {model} (запрос БЕЗ каталога)\n")
     print(
         f"| {'Фильм':<28} | {'Каталог (год / мин)':<19} | "
@@ -37,6 +41,7 @@ def main():
     )
     print(f"|{'-' * 30}|{'-' * 21}|{'-' * 21}|{'-' * 18}|")
 
+    unavailable = 0
     wrong_films = 0
     wrong_years = 0
     wrong_minutes = 0
@@ -60,6 +65,7 @@ def main():
                     },
                 ],
                 response_format=FilmFacts,
+                **({"reasoning_effort": "none"} if model == DEFAULT_MODEL else {}),
                 max_completion_tokens=150,
             )
             facts = completion.choices[0].message.parsed
@@ -67,7 +73,11 @@ def main():
             pred_min = facts.minutes if facts else None
         except Exception as err:
             pred_year, pred_min = None, None
-            print(f"Ошибка на «{title}»: {err}")
+            print(f"Ошибка на «{title}»: {type(err).__name__}")
+
+        if pred_year is None or pred_min is None:
+            unavailable += 1
+            continue
 
         year_err = pred_year != film["year"]
         min_err = pred_min != film["minutes"]
@@ -89,15 +99,16 @@ def main():
         cat_str = f"{film['year']} / {film['minutes']} мин"
         pred_str = f"{pred_year} / {pred_min} мин"
         print(f"| {title[:28]:<28} | {cat_str:<19} | {pred_str:<19} | {status:<16} |")
-        time.sleep(4)
+        if model != DEFAULT_MODEL:
+            time.sleep(4)
 
     print()
-    print(f"Проверено фильмов: {len(sample)}")
-    print(f"Фильмов с расхождениями: {wrong_films} из {len(sample)}")
-    print(f"Ошибок в годе выхода: {wrong_years} из {len(sample)}")
-    print(f"Ошибок в длительности: {wrong_minutes} из {len(sample)}")
+    checked = len(sample) - unavailable
+    print(f"Проверено фильмов: {checked}. Без ответа: {unavailable}")
+    print(f"Фильмов с расхождениями: {wrong_films} из {checked}")
+    print(f"Ошибок в годе выхода: {wrong_years} из {checked}")
+    print(f"Ошибок в длительности: {wrong_minutes} из {checked}")
 
 
 if __name__ == "__main__":
     main()
-

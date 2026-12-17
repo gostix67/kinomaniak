@@ -181,8 +181,41 @@ def log_call(
                 (prompt_tokens * price_in + completion_tokens * price_out) / 1_000_000,
                 6,
             )
-    with open("calls.jsonl", "a", encoding="utf-8") as file:
+    with open(os.getenv("KINO_JOURNAL", "calls.jsonl"), "a", encoding="utf-8") as file:
         file.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def title_constraints(query, films):
+    """Отличаем прямой запрос названия от просьбы найти похожий фильм."""
+    requested = re.search(
+        r'(?:покажи|найди|выведи|посоветуй|хочу посмотреть)\s+(?:фильм\s+)?[«„"]([^»“”"]+)[»“”"]',
+        query, re.I,
+    )
+    if requested:
+        title = _norm_token(requested[1])
+        return [f for f in films if _norm_token(f["title"]) == title]
+
+    reference = comparison_film(query, films)
+    return [f for f in films if f is not reference]
+
+
+def comparison_film(query, films):
+    similar = re.search(r'\b(?:как|похож\w* на|в духе)\s+[«„"]?([^»“”",.!?]+)', query, re.I)
+    if not similar:
+        return None
+    title = re.split(r"\s+(?:но|только|без)\s+", similar[1], flags=re.I)[0]
+    target = _norm_token(title)
+    return next((film for film in films if _norm_token(film["title"]) == target), None)
+
+
+def release_constraints(query, filters):
+    # «Про жизнь в 90-х» описывает сюжет. «Фильм 90-х» задаёт дату выпуска.
+    period = re.search(r"\b(?:про|о|об)\b.*?\b([1-9]0)-?х\b", query, re.I)
+    if period and not re.search(r"снят|вышед|выпуск|премьер|\b(?:19|20)\d\d\b", query, re.I):
+        start = 1900 + int(period[1])
+        if filters.year_from == start and filters.year_to == start + 9:
+            return filters.model_copy(update={"year_from": None, "year_to": None})
+    return filters
 
 
 def extract_filters(client, model, query, films):
@@ -230,10 +263,26 @@ def extract_filters(client, model, query, films):
         log_call(model, logged_req, outcome, started, completion, step="filters")
         return Filters(), outcome
 
-    filters = message.parsed
+    filters = release_constraints(query, message.parsed)
     outcome = "ok" if any(matches_filters(f, filters) for f in films) else "no_match"
     log_call(model, logged_req, outcome, started, completion, step="filters")
     return filters, None
+
+
+def verified_reason(film, why):
+    """Из пояснения берём только признаки, которые есть в выбранной карточке."""
+    words = _tokenize(why)
+    details = []
+    for field in ("genres", "languages", "countries"):
+        for value in film.get(field, []):
+            if any(_matches_word(value, [word]) for word in words if len(word) >= 4):
+                details.append(value)
+                break
+    if str(film["minutes"]) in words:
+        details.append(f'{film["minutes"]} мин')
+    if not details:
+        details = film.get("genres", [])[:2] + film.get("languages", [])[:1]
+    return " · ".join(details)
 
 
 def pick(client, model, query, films, *, use_filters=True):
@@ -241,8 +290,10 @@ def pick(client, model, query, films, *, use_filters=True):
     query = query.replace("<", "&lt;").replace(">", "&gt;")
     by_id = {str(film["id"]): film for film in films}
     filters = Filters()
+    eligible = films
     if use_filters:
-        filters, error = extract_filters(client, model, query, films)
+        eligible = title_constraints(query, films)
+        filters, error = extract_filters(client, model, query, eligible)
         if error:
             messages = {
                 "no_connection": "Нет связи с сервером модели.",
@@ -253,14 +304,15 @@ def pick(client, model, query, films, *, use_filters=True):
             print(messages.get(error, f"Ошибка API на шаге фильтров ({error})."))
             return error, []
 
-    filtered_films = apply_filters(films, filters)
+    filtered_films = apply_filters(eligible, filters)
     if not filtered_films:
         print("Подходящих фильмов по этим условиям нет.")
         return "no_match", []
 
+    reference = comparison_film(query, films) if use_filters else None
     # Ограничиваем объём только для локального контекста Ollama в 4096 токенов.
     if use_filters and model == DEFAULT_MODEL and len(filtered_films) > 13:
-        shortlist = candidates(query, filtered_films, limit=13)
+        shortlist = candidates(query, filtered_films, limit=13, reference=reference)
         filtered_films = [by_id[str(fid)] for fid in shortlist]
 
     filtered_ids = [film["id"] for film in filtered_films]
@@ -272,7 +324,12 @@ def pick(client, model, query, films, *, use_filters=True):
         f"<запрос>{query}</запрос>"
     )
 
+    comparison = ""
+    if reference:
+        genres = json.dumps(reference.get("genres", []), ensure_ascii=False)
+        comparison = f"<жанры_образца>{genres}</жанры_образца>\n"
     user_content = (
+        f"{comparison}"
         f"<каталог>{json.dumps(filtered_films, ensure_ascii=False)}</каталог>\n"
         f"<запрос>{query}</запрос>"
     )
@@ -295,7 +352,7 @@ def pick(client, model, query, films, *, use_filters=True):
         return "no_connection", []
     except openai.APIStatusError as error:
         outcome = f"error_{error.status_code}"
-        print(f"Ошибка API ({error.status_code}): {error.message}")
+        print(f"Ошибка API ({error.status_code}).")
         log_call(model, logged_request, outcome, started, step="choice")
         return outcome, []
     except openai.LengthFinishReasonError as error:
@@ -320,7 +377,7 @@ def pick(client, model, query, films, *, use_filters=True):
         return "invalid", []
     message = completion.choices[0].message
     if message.refusal:
-        print(f"Модель отказалась отвечать: {message.refusal}")
+        print("Модель отказалась отвечать.")
         log_call(model, logged_request, "refusal", started, completion, step="choice")
         return "refusal", []
 
@@ -338,13 +395,13 @@ def pick(client, model, query, films, *, use_filters=True):
 
     if parsed.status == "clarify":
         question = parsed.reason or "Уточните, пожалуйста, жанр, настроение или длительность фильма."
-        print(f"Нужно уточнение: {question}")
+        question = question.partition("?")[0].strip()
+        print(f"Нужно уточнение: {question}?")
         log_call(model, logged_request, "clarify", started, completion, step="choice")
         return "clarify", []
 
     if parsed.status == "no_match":
-        reason = parsed.reason or "в каталоге нет подходящих вариантов"
-        print(f"Подходящих фильмов не найдено: {reason}")
+        print("В каталоге нет подходящих вариантов. Попробуйте изменить условия.")
         log_call(model, logged_request, "no_match", started, completion, step="choice")
         return "no_match", []
 
@@ -379,8 +436,7 @@ def pick(client, model, query, films, *, use_filters=True):
             break
 
     if not selected:
-        reason = parsed.reason or "подходящих под ограничения фильмов не осталось"
-        print(f"Подходящих фильмов не найдено: {reason}")
+        print("Подходящих под ограничения фильмов не осталось.")
         log_call(model, logged_request, "no_match", started, completion, step="choice")
         return "no_match", []
 
@@ -390,7 +446,7 @@ def pick(client, model, query, films, *, use_filters=True):
         print(f"{index}. {film['title']} ({film['year']}, {film['minutes']} мин)")
         print(f"   {film['description']}")
         if why:
-            print(f"   Почему подходит: {why}")
+            print(f"   Почему подходит: {verified_reason(film, why)}")
 
     log_call(model, logged_request, "ok", started, completion, shown_ids=shown_ids)
     return "ok", shown_ids
@@ -401,7 +457,7 @@ def pick(client, model, query, films, *, use_filters=True):
 _STOPWORDS = {
     "фильм", "фильмы", "кино", "посоветуй", "посмотреть", "хочу", "что", "нибудь",
     "про", "для", "как", "или", "это", "мне", "очень", "можно", "вечер", "вечера",
-    "тут", "там", "где", "какой", "какие", "подбери", "найди", "туралы", "маған",
+    "но", "не", "без", "кроме", "только", "емес", "жоқ", "тут", "там", "где", "какой", "какие", "подбери", "найди", "туралы", "маған",
 }
 
 _HINT_SYNONYMS = {
@@ -431,13 +487,15 @@ def _tokenize(text: str) -> list[str]:
     return [t for t in raw if len(t) >= 2 and t not in _STOPWORDS]
 
 
-def candidates(query: str, films: list[dict], limit: int = 30, *, k=None) -> list:
+def candidates(query: str, films: list[dict], limit: int = 30, *, k=None, reference=None) -> list:
     """Отбирает до `limit` кандидатов (id фильмов) из каталога без обращения к LLM."""
     if k is not None:
         limit = k
     if not films or limit <= 0:
         return []
     limit = min(limit, len(films))
+    reference = reference or comparison_film(query, films)
+    reference_genres = set(reference.get("genres", [])) if reference else set()
     q_low = query.lower().replace("ё", "е")
     tokens = _tokenize(query)
     stems = [t[:5] if len(t) >= 5 else t for t in tokens]
@@ -456,11 +514,6 @@ def candidates(query: str, films: list[dict], limit: int = 30, *, k=None) -> lis
     decade_match = re.search(r"\b([5-9]0)-?[хx]\b", q_low)
     decade_from = (1900 + int(decade_match.group(1))) if decade_match else None
 
-    extra_hints = []
-    for key, vals in _HINT_SYNONYMS.items():
-        if any(token.startswith(key) for token in tokens):
-            extra_hints.extend(vals)
-
     negated = set()
     for m in re.finditer(r"(?:^|\s)(?:не|без|кроме|емес|жоқ)\s+([a-zа-яёәғқңөұүһі]{3,})", q_low):
         w = m.group(1)
@@ -469,9 +522,19 @@ def candidates(query: str, films: list[dict], limit: int = 30, *, k=None) -> lis
     for match in re.finditer(r"\bне про (\w+)|\b(\w+) (?:емес|жоқ)\b", q_low):
         negated.add((match[1] or match[2])[:5])
 
+    extra_hints = []
+    for key, vals in _HINT_SYNONYMS.items():
+        if any(t.startswith(key) and t[:5] not in negated for t in tokens):
+            extra_hints.extend(vals)
+
     scored = []
     for idx, film in enumerate(films):
+        if reference and film["id"] == reference["id"]:
+            continue
         score = 0.0
+        if reference_genres:
+            genres = set(film.get("genres", []))
+            score += 12 * len(reference_genres & genres) / len(reference_genres | genres)
         title_l = str(film.get("title", "")).lower().replace("ё", "е")
         desc_l = str(film.get("description", "")).lower().replace("ё", "е")
         genres_l = " ".join(str(g).lower().replace("ё", "е") for g in (film.get("genres") or []))

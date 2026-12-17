@@ -520,6 +520,9 @@ def main():
         if not desc or not fact["genres"] or not fact["countries"] or not fact["languages"]:
             continue
 
+        if "анимационн" in desc.lower() or "аниме-фильм" in desc.lower():
+            if "мультфильм" not in fact["genres"]:
+                fact["genres"].append("мультфильм")
         existing_titles.add(title.lower())
         films.append(
             {

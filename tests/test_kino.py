@@ -1,7 +1,7 @@
 """Модульные тесты для «Киноманьяка» (Common, Rare, Epic, Legendary) без обращений к API."""
 
 import json
-import sys
+from tempfile import TemporaryDirectory
 import types
 from pathlib import Path
 
@@ -103,8 +103,12 @@ class FakeClient:
 
 
 @pytest.fixture(autouse=True)
-def isolated_cwd(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def isolated_cwd(monkeypatch):
+    with TemporaryDirectory(prefix="kino-test-") as directory:
+        with monkeypatch.context() as patch:
+            patch.chdir(directory)
+            patch.delenv("KINO_JOURNAL", raising=False)
+            yield
 
 
 def test_ok_prints_catalog_facts(capsys):
@@ -294,3 +298,58 @@ def test_consistent_expectations():
     for item in kino.load_catalog(Path(kino.__file__).with_name("queries.json")):
         expect = item["expect"]
         assert not set(expect.get("must", [])) & set(expect.get("forbid", []))
+
+
+def test_display_uses_catalog_evidence(capsys):
+    result = kino.PickResponse(status="ok", reason="", picks=[
+        kino.PickItem(film_id="kz-02", why="Приключения от режиссёра Выдумкина, 2100 год.")])
+    kino.pick(FakeClient(result), "test", "приключения", SAMPLE_FILMS)
+    text = capsys.readouterr().out
+    assert "Выдумкина" not in text and "2100" not in text
+    assert "приключения" in text.lower()
+
+
+def test_filters_accept_null():
+    assert kino.Filters.model_validate({}).model_dump() == {
+        "max_minutes": None, "year_from": None, "year_to": None,
+        "languages": None, "exclude_genres": None, "must_genres": None,
+    }
+
+
+def test_unknown_explicit_title_cannot_be_substituted():
+    client = FakeClient(kino.PickResponse(status="ok", reason="", picks=[
+        kino.PickItem(film_id="kz-02", why="Приключения")]))
+    assert kino.pick(client, "test", "Покажи фильм «Выдуманное продолжение»", SAMPLE_FILMS) == ("no_match", [])
+    assert len(client.calls) == 1
+
+
+def test_period_of_plot_is_not_release_year():
+    response = kino.PickResponse(status="ok", reason="", picks=[
+        kino.PickItem(film_id="kz-01", why="криминал")])
+    client = FakeClient(response, kino.Filters(year_from=1990, year_to=1999))
+    assert kino.pick(client, "test", "Драма про жизнь в 90-х", SAMPLE_FILMS) == ("ok", ["kz-01"])
+    assert kino.pick(client, "test", "Драма 90-х годов", SAMPLE_FILMS) == ("no_match", [])
+
+
+def test_comparison_does_not_repeat_reference():
+    films = SAMPLE_FILMS + [dict(SAMPLE_FILMS[1], id="a", title="Другой фильм")]
+    result = kino.PickResponse(status="ok", reason="", picks=[
+        kino.PickItem(film_id="kz-02", why="драма"),
+        kino.PickItem(film_id="a", why="приключения")])
+    client = FakeClient(result)
+    assert kino.pick(client, "test", "Кино как «Шал»", films) == ("ok", ["a"])
+
+
+def test_clarify_is_not_no_match():
+    from check import evaluate_expect
+    assert not evaluate_expect("no_match", [], {"clarify": True})
+    assert evaluate_expect("clarify", [], {"clarify": True})
+
+
+def test_similar_titles_prioritize_shared_genres():
+    films = [
+        {"id": 1, "title": "Солнце", "genres": ["фантастика", "драма"]},
+        {"id": 2, "title": "Солнечные каникулы", "genres": ["комедия"]},
+        {"id": 3, "title": "Дождь", "genres": ["драма", "фантастика"]},
+    ]
+    assert kino.candidates("Похожее на Солнце, но не про пляж", films, k=1) == [3]
