@@ -1,0 +1,23 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: forbid-dotenv
+        name: Forbid committing .env
+        entry: python -c "import sys; sys.exit(1)"
+        language: system
+        files: ^\.env$
+      - id: pytest
+        name: Run pytest
+        entry: uv run pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
