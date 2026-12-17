@@ -1,0 +1,84 @@
+{
+  "total_journal_rows": 459,
+  "total_outcomes": {
+    "ok": 371,
+    "no_match": 77,
+    "error_503": 9,
+    "clarify": 2
+  },
+  "models": {
+    "gemini-3.5-flash-lite": {
+      "total_rows": 279,
+      "choice_rows": 165,
+      "min_runs_per_query": 5,
+      "outcomes": {
+        "ok": 110,
+        "no_match": 47,
+        "error_503": 6,
+        "clarify": 2
+      },
+      "avg_prompt_tokens": 4957,
+      "avg_completion_tokens": 79,
+      "avg_seconds": 3.55,
+      "session_passed": 87,
+      "session_total": 105
+    },
+    "gemini-3.1-flash-lite": {
+      "total_rows": 180,
+      "choice_rows": 90,
+      "min_runs_per_query": 3,
+      "outcomes": {
+        "ok": 60,
+        "no_match": 30
+      },
+      "avg_prompt_tokens": 3000,
+      "avg_completion_tokens": 88,
+      "avg_seconds": 4.16,
+      "session_passed": 78,
+      "session_total": 90
+    }
+  },
+  "epic": {
+    "big_count": 1080,
+    "pick_big_sample": [
+      {
+        "query": "Что посмотреть с мамой на казахском, до двух часов, но не боевик",
+        "outcome": "ok",
+        "ids": [
+          "kz-04"
+        ],
+        "seconds": 1.7
+      },
+      {
+        "query": "Исторический фильм про легендарную царицу саков из Казахстана",
+        "outcome": "ok",
+        "ids": [
+          "kz-05"
+        ],
+        "seconds": 13.6
+      },
+      {
+        "query": "Посоветуй фильм как Интерстеллар, но не про космос",
+        "outcome": "ok",
+        "ids": [
+          "f-001"
+        ],
+        "seconds": 51.0
+      },
+      {
+        "query": "Қазақ тіліндегі күлкілі комедия, екі сағатқа дейін",
+        "outcome": "ok",
+        "ids": [
+          "kz-04"
+        ],
+        "seconds": 13.7
+      },
+      {
+        "query": "Мультфильм, который выйдет в 2031 году",
+        "outcome": "no_match",
+        "ids": [],
+        "seconds": 7.0
+      }
+    ]
+  }
+}

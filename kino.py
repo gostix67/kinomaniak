@@ -50,7 +50,7 @@ INSTRUCTIONS = """Ты помощник по подбору фильмов «К�
 2. Выбирай только фильмы, которые есть в <каталог>. Указывай точный film_id из каталога. Никогда не придумывай фильмы или id.
 3. Учитывай все ограничения из <запрос>: язык (languages), длительность в минутах (minutes), год (year), жанры (genres), страны (countries) и отрицания («не», «без», «кроме», «емес», «жоқ»).
 4. Если в <каталог> нет ни одного подходящего фильма (например, фильм ещё не вышел, нет нужной темы/жанра или просят фильм вне каталога), верни status="no_match", пустой список picks=[] и коротко объясни причину в reason.
-5. Если запрос слишком расплывчатый и не содержит никаких критериев (например, просто «посоветуй фильм» или «что посмотреть?»), верни status="clarify", пустой список picks=[] и задай 1-2 коротких уточняющих вопроса в reason.
+5. Если запрос слишком расплывчатый и не содержит никаких критериев (например, просто «посоветуй фильм» или «что посмотреть?»), верни status="clarify", пустой список picks=[] и задай один короткий уточняющий вопрос в reason.
 6. При status="ok" верни от 1 до 3 разных film_id без повторов. В поле why напиши 1 короткое предложение по-русски, почему фильм подходит под запрос.
 
 Пример:
@@ -194,6 +194,7 @@ def extract_filters(client, model, query) -> tuple[Filters, str | None]:
                 {"role": "user", "content": logged_req},
             ],
             response_format=Filters,
+            **({"reasoning_effort": "none"} if model == DEFAULT_MODEL else {}),
             max_completion_tokens=FILTER_LIMIT,
         )
     except openai.APIConnectionError:
@@ -269,6 +270,7 @@ def pick(client, model, query, films, *, use_filters=True):
                 {"role": "user", "content": user_content},
             ],
             response_format=PickResponse,
+            **({"reasoning_effort": "none"} if model == DEFAULT_MODEL else {}),
             max_completion_tokens=LIMIT,
         )
     except openai.APIConnectionError:
