@@ -108,3 +108,57 @@ def test_followup_keeps_real_constraints():
     chat.answer("На казахском языке", films, recommend)
     chat.answer("драма", films, recommend)
     assert calls[-1] == "На казахском языке\nдрама"
+
+
+def test_watched_without_title_continues_last_search():
+    films = [{"id": i, "title": title} for i, title in enumerate(["Один", "Два", "Три", "Четыре"])]
+    chat = Conversation()
+    queries = []
+
+    def recommend(query, available):
+        queries.append(query)
+        film = available[0]
+        return "ok", [film["id"]], film["title"]
+
+    chat.answer("Посоветуй фильм", films, recommend)
+    chat.answer("Комедия на казахском до двуч часов", films, recommend)
+    chat.answer("Еще", films, recommend)
+    assert "Два" in chat.answer("Почему он?", films, recommend)
+    reply = chat.answer("Уже смотрел", films, recommend)
+    assert "Два" in reply and "Три" in reply
+    assert "Четыре" in chat.answer("Я уже смотрела!", films, recommend)
+    assert queries == ["Комедия на казахском до двух часов"] * 4
+    chat.answer("/reset", films, recommend)
+    assert "название" in chat.answer("уже смотрел", films, None).lower()
+    assert not chat.excluded
+
+
+def test_watched_before_first_recommendation():
+    films = [{"id": 1, "title": "Шал"}]
+    chat = Conversation()
+    chat.answer("Уже видел", films, None)
+    assert "Шал" in chat.answer("«Шал»", films, None)
+    assert chat.excluded == {1}
+    assert not chat.query
+
+
+def test_watch_reply_survives_telegram_delivery():
+    from bot import handle_message
+
+    films = [{"id": 1, "title": "Один"}, {"id": 2, "title": "Два"}]
+    chats = {}
+    sent = []
+
+    def recommend(query, available):
+        assert query == "комедия"
+        return "ok", [available[0]["id"]], available[0]["title"]
+
+    for text in ["комедия", "смотрел"]:
+        handle_message(
+            {"chat": {"type": "private", "id": 9}, "text": text},
+            chats,
+            films,
+            recommend,
+            lambda method, payload: sent.append(payload["text"]),
+        )
+    assert "Два" in sent[-1]
