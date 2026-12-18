@@ -1,0 +1,252 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "films": 1081,
+  "hits": 22,
+  "total": 24,
+  "results": [
+    {
+      "query": "Что посмотреть с мамой на казахском, до двух часов, но не боевик",
+      "expect": {
+        "must": [
+          "kz-02",
+          "kz-04",
+          "f-010"
+        ],
+        "forbid": [
+          "f-002",
+          "f-003",
+          "f-004",
+          "f-005",
+          "f-006",
+          "f-007",
+          "f-008",
+          "f-013",
+          "f-014",
+          "f-015",
+          "f-016",
+          "f-017",
+          "f-021",
+          "f-022",
+          "f-023",
+          "f-024",
+          "f-026",
+          "f-029",
+          "f-030",
+          "f-033",
+          "f-035",
+          "f-038",
+          "f-043",
+          "f-045",
+          "kz-01",
+          "kz-03",
+          "kz-05"
+        ]
+      },
+      "full": {
+        "outcome": "ok",
+        "ids": [
+          "kz-02",
+          "kz-03"
+        ],
+        "passed": false,
+        "input": 125246,
+        "output": 127,
+        "seconds": 4.4,
+        "usd": 0.0
+      },
+      "shortlist": {
+        "outcome": "ok",
+        "ids": [
+          "kz-04"
+        ],
+        "passed": true,
+        "input": 2028,
+        "output": 113,
+        "seconds": 2.8,
+        "usd": 0.0
+      }
+    },
+    {
+      "query": "Исторический фильм про легендарную царицу саков из Казахстана",
+      "expect": {
+        "must": [
+          "kz-05"
+        ]
+      },
+      "full": {
+        "outcome": "ok",
+        "ids": [
+          "kz-05"
+        ],
+        "passed": true,
+        "input": 125245,
+        "output": 87,
+        "seconds": 4.4,
+        "usd": 0.0
+      },
+      "shortlist": {
+        "outcome": "ok",
+        "ids": [
+          "kz-05"
+        ],
+        "passed": true,
+        "input": 2746,
+        "output": 134,
+        "seconds": 7.6,
+        "usd": 0.0
+      },
+      "retries": [
+        {
+          "mode": "shortlist",
+          "outcome": "error_429",
+          "ids": [],
+          "passed": false,
+          "input": 718,
+          "output": 62,
+          "seconds": 4.4,
+          "usd": 0.0
+        },
+        {
+          "mode": "shortlist",
+          "outcome": "error_429",
+          "ids": [],
+          "passed": false,
+          "input": 0,
+          "output": 0,
+          "seconds": 2.1,
+          "usd": 0
+        }
+      ]
+    },
+    {
+      "query": "Посоветуй фильм как Интерстеллар, но не про космос",
+      "expect": {
+        "must": [
+          "f-009",
+          "f-006",
+          "f-001",
+          "f-005",
+          "f-008"
+        ],
+        "forbid": [
+          "f-003"
+        ]
+      },
+      "full": {
+        "outcome": "ok",
+        "ids": [
+          "f-009"
+        ],
+        "passed": true,
+        "input": 125246,
+        "output": 88,
+        "seconds": 2.9,
+        "usd": 0.0
+      },
+      "shortlist": {
+        "outcome": "no_match",
+        "ids": [],
+        "passed": false,
+        "input": 4626,
+        "output": 80,
+        "seconds": 8.2,
+        "usd": 0.0
+      }
+    },
+    {
+      "query": "Қазақ тіліндегі күлкілі комедия, екі сағатқа дейін",
+      "expect": {
+        "must": [
+          "kz-04"
+        ],
+        "forbid": [
+          "kz-03",
+          "kz-05",
+          "f-002",
+          "f-003",
+          "f-004",
+          "f-005",
+          "f-006",
+          "f-007",
+          "f-008",
+          "f-013",
+          "f-014",
+          "f-015",
+          "f-016",
+          "f-017",
+          "f-021",
+          "f-022",
+          "f-023",
+          "f-024",
+          "f-026",
+          "f-029",
+          "f-030",
+          "f-033",
+          "f-035",
+          "f-038",
+          "f-043",
+          "f-045"
+        ]
+      },
+      "full": {
+        "outcome": "ok",
+        "ids": [
+          "kz-04"
+        ],
+        "passed": true,
+        "input": 125253,
+        "output": 97,
+        "seconds": 6.1,
+        "usd": 0.0
+      },
+      "shortlist": {
+        "outcome": "ok",
+        "ids": [
+          "kz-04",
+          "big-0585"
+        ],
+        "passed": true,
+        "input": 1474,
+        "output": 175,
+        "seconds": 7.3,
+        "usd": 0.0
+      }
+    },
+    {
+      "query": "Мультфильм, который выйдет в 2031 году",
+      "expect": {
+        "no_match": true
+      },
+      "full": {
+        "outcome": "no_match",
+        "ids": [],
+        "passed": true,
+        "input": 125244,
+        "output": 45,
+        "seconds": 2.9,
+        "usd": 0.0
+      },
+      "retries": [
+        {
+          "mode": "full",
+          "outcome": "error_429",
+          "ids": [],
+          "passed": false,
+          "input": 0,
+          "output": 0,
+          "seconds": 11.9,
+          "usd": 0
+        }
+      ],
+      "shortlist": {
+        "outcome": "no_match",
+        "ids": [],
+        "passed": true,
+        "input": 746,
+        "output": 50,
+        "seconds": 1.8,
+        "usd": 0.0
+      }
+    }
+  ]
+}

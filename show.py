@@ -39,6 +39,13 @@ def table(rows):
         )
 
 
+def final_rows(rows):
+    """Успешная фильтрация продолжается выбором, остальные исходы уже итоговые."""
+    for row in rows:
+        if row.get("step") != "filters" or row["outcome"] != "ok":
+            yield row
+
+
 def summary(rows):
     outcomes = Counter(row.get("outcome") for row in rows)
     usages = [row.get("usage") or {} for row in rows]
@@ -78,9 +85,8 @@ def summary(rows):
         print("\nПо моделям:")
         for m, mrows in sorted(by_model.items()):
             choice_rows = [r for r in mrows if r.get("step", "choice") != "filters"]
-            # Новая версия фиксирует пустой выбор прямо в результате фильтрации.
-            stopped = sum(r.get("step") == "filters" and r["outcome"] == "no_match" for r in mrows)
-            print(f"  Запросов с выбором или пустым набором у {m}: {len(choice_rows) + stopped}")
+            completed = Counter(row["outcome"] for row in final_rows(mrows))
+            print(f"  Итогов запросов у {m}: {completed.total()} {dict(completed)}")
             mc = Counter(r.get("outcome") for r in choice_rows)
             m_in = sum((r.get("usage") or {}).get("prompt_tokens", 0) for r in mrows)
             m_out = sum((r.get("usage") or {}).get("completion_tokens", 0) for r in mrows)
