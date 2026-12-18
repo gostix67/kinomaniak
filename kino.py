@@ -292,7 +292,7 @@ def verified_reason(film, why):
     return " · ".join(details)
 
 
-def pick(client, model, query, films, *, use_filters=True):
+def pick(client, model, query, films, *, use_filters=True, single=False):
     """Проверяет ограничения, выбирает фильмы и возвращает (исход, показанные id)."""
     query = query.replace("<", "&lt;").replace(">", "&gt;")
     by_id = {str(film["id"]): film for film in films}
@@ -322,6 +322,17 @@ def pick(client, model, query, films, *, use_filters=True):
         shortlist = candidates(query, filtered_films, limit=13, reference=reference)
         filtered_films = [by_id[str(fid)] for fid in shortlist]
 
+    if single and filters.languages:
+        filtered_films = [
+            {
+                **film,
+                "languages": sorted(
+                    film.get("languages", []),
+                    key=lambda lang: not _matches_word(lang, filters.languages),
+                ),
+            }
+            for film in filtered_films
+        ]
     filtered_ids = [film["id"] for film in filtered_films]
     filtered_by_id = {str(film["id"]): film for film in filtered_films}
 
@@ -346,7 +357,15 @@ def pick(client, model, query, films, *, use_filters=True):
         completion = client.chat.completions.parse(
             model=model,
             messages=[
-                {"role": "system", "content": INSTRUCTIONS},
+                {
+                    "role": "system",
+                    "content": INSTRUCTIONS
+                    + (
+                        "\nПри статусе ok выбери только один фильм. Каталог уже отфильтрован по жанру, языку и длительности. Если язык есть в списке languages, фильм подходит по языку, даже если указаны и другие языки."
+                        if single
+                        else ""
+                    ),
+                },
                 {"role": "user", "content": user_content},
             ],
             response_format=PickResponse,
@@ -404,7 +423,7 @@ def pick(client, model, query, films, *, use_filters=True):
         question = (
             parsed.reason or "Уточните, пожалуйста, жанр, настроение или длительность фильма."
         )
-        question = question.partition("?")[0].strip()
+        question = question.partition("?")[0].strip().rstrip(".!")
         print(f"Нужно уточнение: {question}?")
         log_call(model, logged_request, "clarify", started, completion, step="choice")
         return "clarify", []
@@ -440,8 +459,8 @@ def pick(client, model, query, films, *, use_filters=True):
         if key not in filtered_by_id or not matches_filters(film, filters):
             continue
         seen.add(key)
-        selected.append((film, item.why))
-        if len(selected) == 3:
+        selected.append((filtered_by_id[key], item.why))
+        if single or len(selected) == 3:
             break
 
     if not selected:
@@ -454,6 +473,8 @@ def pick(client, model, query, films, *, use_filters=True):
         shown_ids.append(film["id"])
         print(f"{index}. {film['title']} ({film['year']}, {film['minutes']} мин)")
         print(f"   {film['description']}")
+        if single and film.get("languages"):
+            print(f"   Языки: {', '.join(film['languages'])}")
         if why:
             print(f"   Почему подходит: {verified_reason(film, why)}")
 

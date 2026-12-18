@@ -19,7 +19,7 @@ def test_followup_more_exclusion_and_reset():
     chat = Conversation()
     assert chat.answer("Кино", films, recommend) == "Какой жанр?"
     assert chat.answer("комедия", films, recommend) == "Первый"
-    assert "Кино" in calls[-1][0] and "комедия" in calls[-1][0]
+    assert calls[-1][0] == "комедия"
     chat.answer("уже смотрел «Второй»", films, recommend)
     assert chat.answer("ещё", films, recommend) == "Третий"
     assert calls[-1][1] == ["3"]
@@ -66,3 +66,45 @@ def test_telegram_retry_does_not_consume_recommendation():
     with pytest.raises(TimeoutError):
         handle_message(message, chats, [{"id": 1}], recommend, fail)
     assert 7 not in chats
+
+
+def test_phone_dialogue_has_four_distinct_choices():
+    from bot import bot_catalog
+    from kino import Filters, apply_filters
+
+    films = bot_catalog()
+    filters = Filters(max_minutes=120, languages=["казахский"], must_genres=["комедия"])
+    selections = []
+
+    def recommend(query, available):
+        assert query == "Комедия на казахском до двух часов"
+        options = apply_filters(available, filters)
+        if not options:
+            return "no_match", [], "Нет."
+        film = options[0]
+        selections.append(film["id"])
+        return "ok", [film["id"]], film["title"]
+
+    chat = Conversation()
+    assert chat.answer("Посоветуй фильм", films, recommend).endswith("?")
+    for step in ["Комедия на казахском до двух часов", "Еще", "Ещё", "Уже смотрел Шал", "Еще"]:
+        chat.answer(step, films, recommend)
+    assert len(set(selections)) == 4
+    assert "kz-02" in chat.excluded
+    assert "условия" in chat.answer("ещё", films, recommend)
+    chat.answer("/reset", films, recommend)
+    assert not chat.excluded
+
+
+def test_followup_keeps_real_constraints():
+    chat = Conversation()
+    calls = []
+
+    def recommend(query, catalog):
+        calls.append(query)
+        return "clarify", [], "Какой жанр?"
+
+    films = [{"id": 1, "title": "Шал"}]
+    chat.answer("На казахском языке", films, recommend)
+    chat.answer("драма", films, recommend)
+    assert calls[-1] == "На казахском языке\nдрама"

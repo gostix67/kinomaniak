@@ -396,3 +396,16 @@ def test_expect_requires_valid_picks():
     assert not evaluate_expect("ok", [], {})
     assert not evaluate_expect("ok", ["1", "2"], {"must": [1], "forbid": [2]})
     assert evaluate_expect("ok", ["1"], {"must": [1], "forbid": [2]})
+
+
+def test_single_pick_prioritizes_requested_language_without_mutating_catalog(capsys):
+    films = [dict(SAMPLE_FILMS[1], id=i, languages=["русский", "казахский"]) for i in ("a", "b")]
+    response = kino.PickResponse(
+        status="ok",
+        reason="",
+        picks=[kino.PickItem(film_id=i, why="Драма на казахском языке") for i in ("a", "b")],
+    )
+    client = FakeClient(response, kino.Filters(languages=["казахский"]))
+    assert kino.pick(client, "test", "драма на казахском", films, single=True) == ("ok", ["a"])
+    assert "Языки: казахский, русский" in capsys.readouterr().out
+    assert films[0]["languages"] == ["русский", "казахский"]

@@ -16,6 +16,12 @@ from dotenv import load_dotenv
 from kino import load_catalog, make_client, pick
 
 
+def bot_catalog():
+    """Объединяет основной и казахстанский каталоги без повторных карточек."""
+    films = load_catalog() + load_catalog("films_kz.json")
+    return list({film["id"]: film for film in films}.values())
+
+
 @dataclass
 class Conversation:
     query: str = ""
@@ -43,7 +49,7 @@ class Conversation:
             "кино",
             "фильм",
         }:
-            self.query = text
+            self.query = ""
             self.pending = True
             return "Какой жанр?"
         watched = re.fullmatch(r"уже смотрел[аи]?\s+(.+)", text, re.IGNORECASE)
@@ -53,11 +59,13 @@ class Conversation:
             if not ids:
                 return "Такого названия в каталоге нет. Как оно написано в карточке?"
             self.excluded.update(ids)
-            return "Запомнил. Напишите «ещё» для следующей подборки."
-        if command.rstrip("!. ") in {"ещё", "еще", "/more"}:
+            name = next(f["title"] for f in films if f["id"] == ids[0])
+            return f"Исключил «{name}» до /reset. Напишите «ещё» или задайте новый запрос."
+        more = command.rstrip("!. ") in {"ещё", "еще", "/more"}
+        if more:
             if not self.query or self.pending:
                 return "Какие фильмы вам интересны?"
-        elif self.pending:
+        elif self.pending and self.query:
             self.query += "\n" + text
         else:
             self.query = text
@@ -68,6 +76,12 @@ class Conversation:
         self.pending = outcome == "clarify"
         if outcome == "ok":
             self.excluded.update(ids)
+            return reply
+        if outcome == "no_match" and more:
+            return (
+                "Новых фильмов по этому запросу не нашлось. Измените условия, например жанр или язык. "
+                "Просмотренные фильмы останутся скрыты до /reset."
+            )
         return reply
 
 
@@ -88,7 +102,7 @@ def main():
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
         raise SystemExit("Добавьте TELEGRAM_BOT_TOKEN в файл .env.")
-    films = load_catalog()
+    films = bot_catalog()
     os.environ["KINO_JOURNAL"] = "bot_calls.jsonl"
     client, model = make_client(local=True)
     chats = {}
@@ -96,8 +110,11 @@ def main():
     def recommend(query, catalog):
         output = io.StringIO()
         with redirect_stdout(output):
-            outcome, ids = pick(client, model, query, catalog)
-        return outcome, ids, output.getvalue().strip()
+            outcome, ids = pick(client, model, query, catalog, single=True)
+        reply = output.getvalue().strip()
+        if outcome == "ok":
+            reply += "\n\nЕщё один вариант? Нажмите /more."
+        return outcome, ids, reply
 
     def telegram(method, payload):
         request = Request(
