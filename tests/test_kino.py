@@ -357,6 +357,11 @@ def test_comparison_does_not_repeat_reference():
     )
     client = FakeClient(result)
     assert kino.pick(client, "test", "Кино как «Шал»", films) == ("ok", ["a"])
+    prompt = client.calls[-1][1]
+    reference = json.loads(prompt.split("<образец>")[-1].split("</образец>")[0])
+    assert reference["title"] == "Шал"
+    assert reference["description"] == SAMPLE_FILMS[1]["description"]
+    assert "id" not in reference
 
 
 def test_clarify_is_not_no_match():

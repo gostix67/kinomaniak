@@ -333,8 +333,8 @@ def pick(client, model, query, films, *, use_filters=True):
 
     comparison = ""
     if reference:
-        genres = json.dumps(reference.get("genres", []), ensure_ascii=False)
-        comparison = f"<жанры_образца>{genres}</жанры_образца>\n"
+        example = {key: reference.get(key) for key in ("title", "genres", "description")}
+        comparison = f"<образец>{json.dumps(example, ensure_ascii=False)}</образец>\n"
     user_content = (
         f"{comparison}"
         f"<каталог>{json.dumps(filtered_films, ensure_ascii=False)}</каталог>\n"

@@ -292,11 +292,12 @@
     "id": "f-010",
     "title": "Уроки гармонии",
     "year": 2013,
-    "minutes": 110,
+    "minutes": 115,
     "genres": [
       "драма"
     ],
     "countries": [
+      "Казахстан",
       "Германия",
       "Франция"
     ],
@@ -304,8 +305,9 @@
       "русский",
       "казахский"
     ],
-    "description": "Уро́ки гармо́нии — фильм режиссёра Эмира Байгазина, вышедший на экраны в 2013 году.",
-    "source": "https://www.wikidata.org/wiki/Q5104640"
+    "description": "В сельской школе тринадцатилетнего Аслана травят старшие ребята. Он решает отомстить обидчикам.",
+    "source": "https://www.berlinale.de/en/2013/programme/20131573.html",
+    "language_source": "https://en.wikipedia.org/wiki/Harmony_Lessons"
   },
   {
     "id": "f-011",

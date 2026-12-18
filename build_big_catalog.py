@@ -234,7 +234,9 @@ def fetch_labels_ru(qids: list[str]) -> dict[str, str]:
 
 def main():
     base_films = json.loads(Path("films.json").read_text(encoding="utf-8"))
-    films = list(base_films)
+    local_films = json.loads(Path("films_kz.json").read_text(encoding="utf-8"))
+    by_id = {film["id"]: film for film in base_films + local_films}
+    films = list(by_id.values())
     seen_titles = {f["title"].strip().lower() for f in films}
     seen_qids = set()
     for f in films:
@@ -328,6 +330,8 @@ def main():
         else:
             desc_clean = f"Фильм {year} года ({', '.join(countries)}; {', '.join(genres)})."
 
+        while f"big-{counter:04d}" in by_id:
+            counter += 1
         films.append(
             {
                 "id": f"big-{counter:04d}",
