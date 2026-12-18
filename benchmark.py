@@ -108,7 +108,9 @@ def main():
                 if counts[model][item["query"]] < r_num:
                     todo.append(item)
         queues[model] = todo
-        print(f"Модель {model}: осталось выполнить {len(todo)} запросов (цель {target_runs}x{len(queries)})")
+        print(
+            f"Модель {model}: осталось выполнить {len(todo)} запросов (цель {target_runs}x{len(queries)})"
+        )
 
     interleaved = []
     max_len = max((len(v) for v in queues.values()), default=0)
@@ -141,10 +143,14 @@ def main():
         big_films = load_catalog("films_big.json")
         epic_model = TARGETS[0][0]
         rows = load_rows()
-        print(f"\n=== Epic-эксперимент на films_big.json ({len(big_films)} фильмов) ===", flush=True)
+        print(
+            f"\n=== Epic-эксперимент на films_big.json ({len(big_films)} фильмов) ===", flush=True
+        )
 
         if not has_whole_big_run(rows, big_films):
-            print("1) Прогон со ВСЕМ большим каталогом в промпте (use_filters=False)...", flush=True)
+            print(
+                "1) Прогон со ВСЕМ большим каталогом в промпте (use_filters=False)...", flush=True
+            )
             t0 = time.time()
             out_w, ids_w = safe_call(
                 pick, client, epic_model, EPIC_QUERIES[0], big_films, use_filters=False
@@ -170,12 +176,35 @@ def main():
     all_rows = load_rows()
     by_model = {}
     for model, _ in TARGETS:
-        m_choice = [r for r in all_rows if r.get("model") == model and r.get("step", "choice") != "filters"]
+        m_choice = [
+            r for r in all_rows if r.get("model") == model and r.get("step", "choice") != "filters"
+        ]
         m_all = [r for r in all_rows if r.get("model") == model]
-        min_runs = min((sum(q["query"] in str(r.get("request", "")) for r in m_choice) for q in queries), default=0)
-        avg_in = round(sum((r.get("usage") or {}).get("prompt_tokens", 0) for r in m_choice) / len(m_choice)) if m_choice else 0
-        avg_out = round(sum((r.get("usage") or {}).get("completion_tokens", 0) for r in m_choice) / len(m_choice)) if m_choice else 0
-        avg_sec = round(sum(r.get("seconds", 0) for r in m_choice) / len(m_choice), 2) if m_choice else 0.0
+        min_runs = min(
+            (sum(q["query"] in str(r.get("request", "")) for r in m_choice) for q in queries),
+            default=0,
+        )
+        avg_in = (
+            round(
+                sum((r.get("usage") or {}).get("prompt_tokens", 0) for r in m_choice)
+                / len(m_choice)
+            )
+            if m_choice
+            else 0
+        )
+        avg_out = (
+            round(
+                sum((r.get("usage") or {}).get("completion_tokens", 0) for r in m_choice)
+                / len(m_choice)
+            )
+            if m_choice
+            else 0
+        )
+        avg_sec = (
+            round(sum(r.get("seconds", 0) for r in m_choice) / len(m_choice), 2)
+            if m_choice
+            else 0.0
+        )
         by_model[model] = {
             "total_rows": len(m_all),
             "choice_rows": len(m_choice),

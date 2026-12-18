@@ -50,8 +50,10 @@ def test_state_is_private_and_reset_is_local():
 
 
 def test_telegram_retry_does_not_consume_recommendation():
-    from bot import handle_message
     import pytest
+
+    from bot import handle_message
+
     chats = {}
     message = {"chat": {"type": "private", "id": 7}, "text": "комедия"}
 

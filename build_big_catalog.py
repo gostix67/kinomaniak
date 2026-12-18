@@ -15,9 +15,15 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
-from build_catalog import clean_title, normalize_country, normalize_genre, normalize_language
+from build_catalog import (
+    clean_title,
+    normalize_country,
+    normalize_genre,
+    normalize_language,
+)
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -28,17 +34,40 @@ HEADERS = {
 }
 
 YEARS_TO_SCAN = [
-    2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016,
-    2015, 2014, 2013, 2012, 2011, 2010, 2009, 2008,
-    2007, 2006, 2005, 2004, 2003, 2002, 2001, 2000,
-    1999, 1998, 1997,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019,
+    2018,
+    2017,
+    2016,
+    2015,
+    2014,
+    2013,
+    2012,
+    2011,
+    2010,
+    2009,
+    2008,
+    2007,
+    2006,
+    2005,
+    2004,
+    2003,
+    2002,
+    2001,
+    2000,
+    1999,
+    1998,
+    1997,
 ]
 
 SKIP_INSTANCE_QIDS = {
     "Q5398426",  # television series
-    "Q581714",   # animated series
-    "Q21191270", # television series episode
-    "Q7889",     # video game
+    "Q581714",  # animated series
+    "Q21191270",  # television series episode
+    "Q7889",  # video game
 }
 
 
@@ -48,7 +77,7 @@ def fetch_json(url: str) -> dict:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
+        except (OSError, ValueError, HTTPException) as exc:
             wait = 2 * attempt
             print(f"   Повтор {attempt}/4 после ошибки ({exc}), пауза {wait} с...", flush=True)
             time.sleep(wait)
@@ -143,11 +172,11 @@ def _extract_minutes(claims: dict) -> int | None:
             continue
         unit = str(val.get("unit", ""))
         if unit.endswith("Q7727") or unit == "1":
-            mins = int(round(amt))
+            mins = round(amt)
         elif unit.endswith("Q25235"):
-            mins = int(round(amt * 60))
+            mins = round(amt * 60)
         elif unit.endswith("Q11574"):
-            mins = int(round(amt / 60))
+            mins = round(amt / 60)
         else:
             continue
         if 45 <= mins <= 260:
@@ -171,7 +200,9 @@ def fetch_wikidata_entities(qids: list[str]) -> dict[str, dict]:
         data = fetch_json(f"https://www.wikidata.org/w/api.php?{params}")
         entities.update(data.get("entities", {}))
         if (i // 50 + 1) % 8 == 0:
-            print(f"   Загружено сущностей Wikidata: {min(i + 50, len(qids))}/{len(qids)}", flush=True)
+            print(
+                f"   Загружено сущностей Wikidata: {min(i + 50, len(qids))}/{len(qids)}", flush=True
+            )
         time.sleep(0.15)
     return entities
 
@@ -212,7 +243,9 @@ def main():
             seen_qids.add(src.rsplit("/", 1)[-1])
 
     target = 1080
-    print(f"1/4 Стартуем с {len(films)} фильмов из films.json. Цель: {target}+ фильмов.", flush=True)
+    print(
+        f"1/4 Стартуем с {len(films)} фильмов из films.json. Цель: {target}+ фильмов.", flush=True
+    )
 
     # Собираем ~2000 страниц фильмов из категорий Русской Википедии
     page_items = []
@@ -230,7 +263,10 @@ def main():
 
     qid_to_title = fetch_qids_by_pageids(page_items)
     candidate_qids = [q for q in qid_to_title if q not in seen_qids]
-    print(f"3/4 Найдено Wikidata QID: {len(candidate_qids)}. Загружаю факты (пачками по 50)...", flush=True)
+    print(
+        f"3/4 Найдено Wikidata QID: {len(candidate_qids)}. Загружаю факты (пачками по 50)...",
+        flush=True,
+    )
 
     entities = fetch_wikidata_entities(candidate_qids)
 
@@ -251,7 +287,9 @@ def main():
         l_ids = _claim_entity_ids(claims, "P364", 2)
         if not year or not minutes or not g_ids or not c_ids or not l_ids:
             continue
-        title = qid_to_title.get(qid) or ((ent.get("labels") or {}).get("ru") or {}).get("value", "")
+        title = qid_to_title.get(qid) or ((ent.get("labels") or {}).get("ru") or {}).get(
+            "value", ""
+        )
         title = clean_title(title).strip()
         if not title or title.lower() in seen_titles:
             continue
@@ -264,14 +302,23 @@ def main():
         if len(films) + len(parsed_raw) >= target:
             break
 
-    print(f"4/4 Отобрано {len(parsed_raw)} полных фильмов. Подгружаю названия жанров/стран/языков ({len(aux_qids)})...", flush=True)
+    print(
+        f"4/4 Отобрано {len(parsed_raw)} полных фильмов. Подгружаю названия жанров/стран/языков ({len(aux_qids)})...",
+        flush=True,
+    )
     aux_labels = fetch_labels_ru(list(aux_qids))
 
     counter = 1
     for qid, title, year, minutes, g_ids, c_ids, l_ids, desc in parsed_raw:
-        genres = list(dict.fromkeys(normalize_genre(aux_labels[x]) for x in g_ids if x in aux_labels))
-        countries = list(dict.fromkeys(normalize_country(aux_labels[x]) for x in c_ids if x in aux_labels))
-        languages = list(dict.fromkeys(normalize_language(aux_labels[x]) for x in l_ids if x in aux_labels))
+        genres = list(
+            dict.fromkeys(normalize_genre(aux_labels[x]) for x in g_ids if x in aux_labels)
+        )
+        countries = list(
+            dict.fromkeys(normalize_country(aux_labels[x]) for x in c_ids if x in aux_labels)
+        )
+        languages = list(
+            dict.fromkeys(normalize_language(aux_labels[x]) for x in l_ids if x in aux_labels)
+        )
         if not genres or not countries or not languages:
             continue
         if desc:

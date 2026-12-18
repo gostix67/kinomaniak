@@ -1,4 +1,5 @@
 """Telegram-интерфейс к локальному подбору фильмов."""
+
 import io
 import json
 import os
@@ -25,19 +26,27 @@ class Conversation:
         text = text.strip()
         command = text.casefold()
         if command == "/help":
-            return ("Укажите жанр, язык или время. Например, «комедия на казахском до двух часов». "
-                    "Напишите «ещё» для новой подборки или «уже смотрел Брат», чтобы исключить фильм. "
-                    "Команда /reset сбрасывает разговор.")
+            return (
+                "Укажите жанр, язык или время. Например, «комедия на казахском до двух часов». "
+                "Напишите «ещё» для новой подборки или «уже смотрел Брат», чтобы исключить фильм. "
+                "Команда /reset сбрасывает разговор."
+            )
         if command in {"/start", "/reset"}:
             self.query = ""
             self.pending = False
             self.excluded.clear()
             return "Какой фильм ищете? Укажите жанр, язык или сколько есть времени."
-        if command.rstrip("?! .") in {"что посмотреть", "посоветуй фильм", "посоветуй кино", "кино", "фильм"}:
+        if command.rstrip("?! .") in {
+            "что посмотреть",
+            "посоветуй фильм",
+            "посоветуй кино",
+            "кино",
+            "фильм",
+        }:
             self.query = text
             self.pending = True
             return "Какой жанр?"
-        watched = re.fullmatch(r"уже смотрел[аи]?\s+(.+)", text, re.I)
+        watched = re.fullmatch(r"уже смотрел[аи]?\s+(.+)", text, re.IGNORECASE)
         if watched:
             title = watched[1].strip(' «»"').casefold()
             ids = [f["id"] for f in films if f["title"].casefold() == title]
@@ -102,8 +111,9 @@ def main():
     offset = 0
     while True:
         try:
-            updates = telegram("getUpdates", {"offset": offset, "timeout": 30,
-                                              "allowed_updates": ["message"]})
+            updates = telegram(
+                "getUpdates", {"offset": offset, "timeout": 30, "allowed_updates": ["message"]}
+            )
             for update in updates:
                 try:
                     handle_message(update.get("message", {}), chats, films, recommend, telegram)
@@ -113,7 +123,9 @@ def main():
                 offset = update["update_id"] + 1
         except HTTPError as exc:
             if exc.code in (401, 404, 409):
-                raise SystemExit(f"Telegram вернул HTTP {exc.code}. Проверьте токен и другие запуски бота.") from None
+                raise SystemExit(
+                    f"Telegram вернул HTTP {exc.code}. Проверьте токен и другие запуски бота."
+                ) from None
             time.sleep(5)
         except (OSError, HTTPException, json.JSONDecodeError):
             time.sleep(5)

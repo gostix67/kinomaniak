@@ -1,9 +1,9 @@
 """Модульные тесты для «Киноманьяка» (Common, Rare, Epic, Legendary) без обращений к API."""
 
 import json
-from tempfile import TemporaryDirectory
 import types
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 try:
     import httpx2 as httpx
@@ -13,7 +13,6 @@ import openai
 import pytest
 
 import kino
-
 
 SAMPLE_FILMS = [
     {
@@ -86,9 +85,7 @@ class FakeClient:
         self.filter_result = filter_result if filter_result is not None else kino.Filters()
         self.error = error
         self.calls = []
-        self.chat = types.SimpleNamespace(
-            completions=types.SimpleNamespace(parse=self._parse)
-        )
+        self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(parse=self._parse))
 
     def _parse(self, *, model, messages, response_format, **kwargs):
         prompt = "\n".join(m["content"] for m in messages)
@@ -104,11 +101,10 @@ class FakeClient:
 
 @pytest.fixture(autouse=True)
 def isolated_cwd(monkeypatch):
-    with TemporaryDirectory(prefix="kino-test-") as directory:
-        with monkeypatch.context() as patch:
-            patch.chdir(directory)
-            patch.delenv("KINO_JOURNAL", raising=False)
-            yield
+    with TemporaryDirectory(prefix="kino-test-") as directory, monkeypatch.context() as patch:
+        patch.chdir(directory)
+        patch.delenv("KINO_JOURNAL", raising=False)
+        yield
 
 
 def test_ok_prints_catalog_facts(capsys):
@@ -177,7 +173,9 @@ def test_clarify_status():
 
 
 def test_refusal():
-    outcome, ids = kino.pick(FakeClient(("refusal", "Не могу")), "test-model", "запрос", SAMPLE_FILMS)
+    outcome, ids = kino.pick(
+        FakeClient(("refusal", "Не могу")), "test-model", "запрос", SAMPLE_FILMS
+    )
     assert outcome == "refusal"
     assert ids == []
 
@@ -262,8 +260,9 @@ def test_epic_candidates_and_pick_big():
 
 def test_filter_failure_stops_before_choice(monkeypatch):
     client = FakeClient(None)
-    monkeypatch.setattr(client.chat.completions, "parse",
-                        lambda **kwargs: _make_completion(refusal="отказ"))
+    monkeypatch.setattr(
+        client.chat.completions, "parse", lambda **kwargs: _make_completion(refusal="отказ")
+    )
     assert kino.pick(client, "test", "короткая драма", SAMPLE_FILMS) == ("refusal", [])
     rows = Path("calls.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(rows) == 1
@@ -277,8 +276,9 @@ def test_unknown_duration_and_year_fail_closed():
 
 
 def test_filter_vocabulary_and_logged_selection():
-    result = kino.PickResponse(status="ok", reason="", picks=[
-        kino.PickItem(film_id="kz-02", why="Приключения")])
+    result = kino.PickResponse(
+        status="ok", reason="", picks=[kino.PickItem(film_id="kz-02", why="Приключения")]
+    )
     client = FakeClient(result)
     kino.pick(client, "test", "фильм", SAMPLE_FILMS)
     assert "приключения" in client.calls[0][1]
@@ -301,8 +301,11 @@ def test_consistent_expectations():
 
 
 def test_display_uses_catalog_evidence(capsys):
-    result = kino.PickResponse(status="ok", reason="", picks=[
-        kino.PickItem(film_id="kz-02", why="Приключения от режиссёра Выдумкина, 2100 год.")])
+    result = kino.PickResponse(
+        status="ok",
+        reason="",
+        picks=[kino.PickItem(film_id="kz-02", why="Приключения от режиссёра Выдумкина, 2100 год.")],
+    )
     kino.pick(FakeClient(result), "test", "приключения", SAMPLE_FILMS)
     text = capsys.readouterr().out
     assert "Выдумкина" not in text and "2100" not in text
@@ -311,21 +314,32 @@ def test_display_uses_catalog_evidence(capsys):
 
 def test_filters_accept_null():
     assert kino.Filters.model_validate({}).model_dump() == {
-        "max_minutes": None, "year_from": None, "year_to": None,
-        "languages": None, "exclude_genres": None, "must_genres": None,
+        "max_minutes": None,
+        "year_from": None,
+        "year_to": None,
+        "languages": None,
+        "exclude_genres": None,
+        "must_genres": None,
     }
 
 
 def test_unknown_explicit_title_cannot_be_substituted():
-    client = FakeClient(kino.PickResponse(status="ok", reason="", picks=[
-        kino.PickItem(film_id="kz-02", why="Приключения")]))
-    assert kino.pick(client, "test", "Покажи фильм «Выдуманное продолжение»", SAMPLE_FILMS) == ("no_match", [])
+    client = FakeClient(
+        kino.PickResponse(
+            status="ok", reason="", picks=[kino.PickItem(film_id="kz-02", why="Приключения")]
+        )
+    )
+    assert kino.pick(client, "test", "Покажи фильм «Выдуманное продолжение»", SAMPLE_FILMS) == (
+        "no_match",
+        [],
+    )
     assert len(client.calls) == 1
 
 
 def test_period_of_plot_is_not_release_year():
-    response = kino.PickResponse(status="ok", reason="", picks=[
-        kino.PickItem(film_id="kz-01", why="криминал")])
+    response = kino.PickResponse(
+        status="ok", reason="", picks=[kino.PickItem(film_id="kz-01", why="криминал")]
+    )
     client = FakeClient(response, kino.Filters(year_from=1990, year_to=1999))
     assert kino.pick(client, "test", "Драма про жизнь в 90-х", SAMPLE_FILMS) == ("ok", ["kz-01"])
     assert kino.pick(client, "test", "Драма 90-х годов", SAMPLE_FILMS) == ("no_match", [])
@@ -333,15 +347,21 @@ def test_period_of_plot_is_not_release_year():
 
 def test_comparison_does_not_repeat_reference():
     films = SAMPLE_FILMS + [dict(SAMPLE_FILMS[1], id="a", title="Другой фильм")]
-    result = kino.PickResponse(status="ok", reason="", picks=[
-        kino.PickItem(film_id="kz-02", why="драма"),
-        kino.PickItem(film_id="a", why="приключения")])
+    result = kino.PickResponse(
+        status="ok",
+        reason="",
+        picks=[
+            kino.PickItem(film_id="kz-02", why="драма"),
+            kino.PickItem(film_id="a", why="приключения"),
+        ],
+    )
     client = FakeClient(result)
     assert kino.pick(client, "test", "Кино как «Шал»", films) == ("ok", ["a"])
 
 
 def test_clarify_is_not_no_match():
     from check import evaluate_expect
+
     assert not evaluate_expect("no_match", [], {"clarify": True})
     assert evaluate_expect("clarify", [], {"clarify": True})
 
@@ -353,3 +373,21 @@ def test_similar_titles_prioritize_shared_genres():
         {"id": 3, "title": "Дождь", "genres": ["драма", "фантастика"]},
     ]
     assert kino.candidates("Похожее на Солнце, но не про пляж", films, k=1) == [3]
+
+
+def test_collect_calls_isolated():
+    with kino.collect_calls() as outer:
+        kino.log_call("fake", "first", "ok", 0)
+        with kino.collect_calls() as inner:
+            kino.log_call("fake", "second", "invalid", 0)
+    kino.log_call("fake", "third", "ok", 0)
+    assert [row["request"] for row in outer] == ["first"]
+    assert [row["request"] for row in inner] == ["second"]
+
+
+def test_expect_requires_valid_picks():
+    from check import evaluate_expect
+
+    assert not evaluate_expect("ok", [], {})
+    assert not evaluate_expect("ok", ["1", "2"], {"must": [1], "forbid": [2]})
+    assert evaluate_expect("ok", ["1"], {"must": [1], "forbid": [2]})

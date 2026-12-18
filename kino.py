@@ -10,6 +10,8 @@ import os
 import re
 import sys
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
@@ -104,42 +106,42 @@ def matches_filters(film: dict, filters: Filters) -> bool:
     languages = film.get("languages") or []
     genres = film.get("genres") or []
 
-    if filters.max_minutes is not None and filters.max_minutes > 0:
-        if not isinstance(minutes, (int, float)) or minutes > filters.max_minutes:
-            return False
-    if filters.year_from is not None:
-        if not isinstance(year, (int, float)) or year < filters.year_from:
-            return False
-    if filters.year_to is not None:
-        if not isinstance(year, (int, float)) or year > filters.year_to:
-            return False
-    if filters.languages:
-        if not any(_matches_word(lang, languages) for lang in filters.languages):
-            return False
-    if filters.exclude_genres:
-        if any(_matches_word(g, genres) for g in filters.exclude_genres):
-            return False
-    if filters.must_genres:
-        if not any(_matches_word(g, genres) for g in filters.must_genres):
-            return False
-    return True
+    if (filters.max_minutes or 0) > 0 and (
+        not isinstance(minutes, (int, float)) or minutes > filters.max_minutes
+    ):
+        return False
+    if (filters.year_from is not None or filters.year_to is not None) and not isinstance(
+        year, (int, float)
+    ):
+        return False
+    if filters.year_from is not None and year < filters.year_from:
+        return False
+    if filters.year_to is not None and year > filters.year_to:
+        return False
+    if filters.languages and not any(_matches_word(lang, languages) for lang in filters.languages):
+        return False
+    if any(_matches_word(g, genres) for g in filters.exclude_genres or []):
+        return False
+    return not filters.must_genres or any(_matches_word(g, genres) for g in filters.must_genres)
 
 
 def apply_filters(films: list[dict], filters: Filters) -> list[dict]:
     """Отфильтровывает каталог по объекту Filters до шага выбора."""
-    has_any = any(
-        [
-            filters.max_minutes is not None and filters.max_minutes > 0,
-            filters.year_from is not None,
-            filters.year_to is not None,
-            bool(filters.languages),
-            bool(filters.exclude_genres),
-            bool(filters.must_genres),
-        ]
-    )
-    if not has_any:
-        return list(films)
     return [film for film in films if matches_filters(film, filters)]
+
+
+_active_calls: ContextVar[list[dict] | None] = ContextVar("active_calls", default=None)
+
+
+@contextmanager
+def collect_calls():
+    """Собирает вызовы одного подбора независимо от других записей в журнале."""
+    rows = []
+    token = _active_calls.set(rows)
+    try:
+        yield rows
+    finally:
+        _active_calls.reset(token)
 
 
 def log_call(
@@ -170,9 +172,7 @@ def log_call(
             row["id"] = comp_id
         usage = getattr(completion, "usage", None)
         if usage is not None:
-            usage_dict = (
-                usage.model_dump() if hasattr(usage, "model_dump") else dict(usage)
-            )
+            usage_dict = usage.model_dump() if hasattr(usage, "model_dump") else dict(usage)
             row["usage"] = usage_dict
             price_in, price_out = PRICE.get(model, (0.0, 0.0))
             prompt_tokens = usage_dict.get("prompt_tokens") or 0
@@ -181,6 +181,8 @@ def log_call(
                 (prompt_tokens * price_in + completion_tokens * price_out) / 1_000_000,
                 6,
             )
+    if (rows := _active_calls.get()) is not None:
+        rows.append(row)
     with open(os.getenv("KINO_JOURNAL", "calls.jsonl"), "a", encoding="utf-8") as file:
         file.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -189,7 +191,8 @@ def title_constraints(query, films):
     """Отличаем прямой запрос названия от просьбы найти похожий фильм."""
     requested = re.search(
         r'(?:покажи|найди|выведи|посоветуй|хочу посмотреть)\s+(?:фильм\s+)?[«„"]([^»“”"]+)[»“”"]',
-        query, re.I,
+        query,
+        re.IGNORECASE,
     )
     if requested:
         title = _norm_token(requested[1])
@@ -200,18 +203,22 @@ def title_constraints(query, films):
 
 
 def comparison_film(query, films):
-    similar = re.search(r'\b(?:как|похож\w* на|в духе)\s+[«„"]?([^»“”",.!?]+)', query, re.I)
+    similar = re.search(
+        r'\b(?:как|похож\w* на|в духе)\s+[«„"]?([^»“”",.!?]+)', query, re.IGNORECASE
+    )
     if not similar:
         return None
-    title = re.split(r"\s+(?:но|только|без)\s+", similar[1], flags=re.I)[0]
+    title = re.split(r"\s+(?:но|только|без)\s+", similar[1], flags=re.IGNORECASE)[0]
     target = _norm_token(title)
     return next((film for film in films if _norm_token(film["title"]) == target), None)
 
 
 def release_constraints(query, filters):
     # «Про жизнь в 90-х» описывает сюжет. «Фильм 90-х» задаёт дату выпуска.
-    period = re.search(r"\b(?:про|о|об)\b.*?\b([1-9]0)-?х\b", query, re.I)
-    if period and not re.search(r"снят|вышед|выпуск|премьер|\b(?:19|20)\d\d\b", query, re.I):
+    period = re.search(r"\b(?:про|о|об)\b.*?\b([1-9]0)-?х\b", query, re.IGNORECASE)
+    if period and not re.search(
+        r"снят|вышед|выпуск|премьер|\b(?:19|20)\d\d\b", query, re.IGNORECASE
+    ):
         start = 1900 + int(period[1])
         if filters.year_from == start and filters.year_to == start + 9:
             return filters.model_copy(update={"year_from": None, "year_to": None})
@@ -279,7 +286,7 @@ def verified_reason(film, why):
                 details.append(value)
                 break
     if str(film["minutes"]) in words:
-        details.append(f'{film["minutes"]} мин')
+        details.append(f"{film['minutes']} мин")
     if not details:
         details = film.get("genres", [])[:2] + film.get("languages", [])[:1]
     return " · ".join(details)
@@ -394,7 +401,9 @@ def pick(client, model, query, films, *, use_filters=True):
         return "invalid", []
 
     if parsed.status == "clarify":
-        question = parsed.reason or "Уточните, пожалуйста, жанр, настроение или длительность фильма."
+        question = (
+            parsed.reason or "Уточните, пожалуйста, жанр, настроение или длительность фильма."
+        )
         question = question.partition("?")[0].strip()
         print(f"Нужно уточнение: {question}?")
         log_call(model, logged_request, "clarify", started, completion, step="choice")
@@ -455,9 +464,40 @@ def pick(client, model, query, films, *, use_filters=True):
 # ---------- Epic: отбор кандидатов без LLM и подбор по большому каталогу ----------
 
 _STOPWORDS = {
-    "фильм", "фильмы", "кино", "посоветуй", "посмотреть", "хочу", "что", "нибудь",
-    "про", "для", "как", "или", "это", "мне", "очень", "можно", "вечер", "вечера",
-    "но", "не", "без", "кроме", "только", "емес", "жоқ", "тут", "там", "где", "какой", "какие", "подбери", "найди", "туралы", "маған",
+    "фильм",
+    "фильмы",
+    "кино",
+    "посоветуй",
+    "посмотреть",
+    "хочу",
+    "что",
+    "нибудь",
+    "про",
+    "для",
+    "как",
+    "или",
+    "это",
+    "мне",
+    "очень",
+    "можно",
+    "вечер",
+    "вечера",
+    "но",
+    "не",
+    "без",
+    "кроме",
+    "только",
+    "емес",
+    "жоқ",
+    "тут",
+    "там",
+    "где",
+    "какой",
+    "какие",
+    "подбери",
+    "найди",
+    "туралы",
+    "маған",
 }
 
 _HINT_SYNONYMS = {
@@ -538,7 +578,9 @@ def candidates(query: str, films: list[dict], limit: int = 30, *, k=None, refere
         title_l = str(film.get("title", "")).lower().replace("ё", "е")
         desc_l = str(film.get("description", "")).lower().replace("ё", "е")
         genres_l = " ".join(str(g).lower().replace("ё", "е") for g in (film.get("genres") or []))
-        countries_l = " ".join(str(c).lower().replace("ё", "е") for c in (film.get("countries") or []))
+        countries_l = " ".join(
+            str(c).lower().replace("ё", "е") for c in (film.get("countries") or [])
+        )
         langs_l = " ".join(str(l).lower().replace("ё", "е") for l in (film.get("languages") or []))
 
         for stem in stems:
@@ -577,9 +619,12 @@ def candidates(query: str, films: list[dict], limit: int = 30, *, k=None, refere
                 score += 6.0
             elif min(abs(year - y) for y in years) <= 3:
                 score += 1.5
-        if decade_from is not None and isinstance(year, int):
-            if decade_from <= year <= decade_from + 9:
-                score += 4.0
+        if (
+            decade_from is not None
+            and isinstance(year, int)
+            and decade_from <= year <= decade_from + 9
+        ):
+            score += 4.0
 
         scored.append((score, -idx, film["id"]))
 

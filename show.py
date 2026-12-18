@@ -61,9 +61,7 @@ def summary(rows):
     print(
         f"Токенов всего: вход {total_in}, выход {total_out}, из них рассуждения {total_reasoning}"
     )
-    print(
-        f"В среднем на вызов: вход {avg_in} токенов, выход {avg_out} токенов, {avg_sec} с"
-    )
+    print(f"В среднем на вызов: вход {avg_in} токенов, выход {avg_out} токенов, {avg_sec} с")
     print(f"Стоимость всего журнала: ${usd:.4f}")
     if rows:
         luna_one = (avg_in * 0.10 + avg_out * 0.50) / 1_000_000
@@ -86,7 +84,11 @@ def summary(rows):
             mc = Counter(r.get("outcome") for r in choice_rows)
             m_in = sum((r.get("usage") or {}).get("prompt_tokens", 0) for r in mrows)
             m_out = sum((r.get("usage") or {}).get("completion_tokens", 0) for r in mrows)
-            m_sec = round(sum(r.get("seconds", 0) for r in choice_rows) / len(choice_rows), 2) if choice_rows else 0.0
+            m_sec = (
+                round(sum(r.get("seconds", 0) for r in choice_rows) / len(choice_rows), 2)
+                if choice_rows
+                else 0.0
+            )
             print(
                 f"  - {m}: всего строк {len(mrows)}, choice {len(choice_rows)} {dict(mc)}, "
                 f"вход {m_in}, выход {m_out}, ср. время choice {m_sec} с"

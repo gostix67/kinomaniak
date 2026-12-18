@@ -1,4 +1,4 @@
-﻿"""Опыт с памятью модели (без каталога в контексте).
+"""Опыт с памятью модели (без каталога в контексте).
 
 Спрашивает модель год выхода и длительность в минутах для 10 фильмов из films.json
 без передачи каталога и кодом сверяет ответы с реальными фактами из каталога.
@@ -10,7 +10,9 @@
 import argparse
 import sys
 import time
-from pydantic import BaseModel
+
+import openai
+from pydantic import BaseModel, ValidationError
 
 from kino import DEFAULT_MODEL, load_catalog, make_client
 
@@ -35,10 +37,7 @@ def main():
 
     client, model = make_client(local=args.local)
     print(f"Модель: {model} (запрос БЕЗ каталога)\n")
-    print(
-        f"| {'Фильм':<28} | {'Каталог (год / мин)':<19} | "
-        f"{'Память модели':<19} | {'Итог':<16} |"
-    )
+    print(f"| {'Фильм':<28} | {'Каталог (год / мин)':<19} | {'Память модели':<19} | {'Итог':<16} |")
     print(f"|{'-' * 30}|{'-' * 21}|{'-' * 21}|{'-' * 18}|")
 
     unavailable = 0
@@ -71,7 +70,7 @@ def main():
             facts = completion.choices[0].message.parsed
             pred_year = facts.year if facts else None
             pred_min = facts.minutes if facts else None
-        except Exception as err:
+        except (openai.OpenAIError, ValidationError, IndexError) as err:
             pred_year, pred_min = None, None
             print(f"Ошибка на «{title}»: {type(err).__name__}")
 
