@@ -1,6 +1,6 @@
 # Киноманьяк
 
-[![CI](https://github.com/gostix67/kinomaniak/actions/workflows/ci.yml/badge.svg)](https://github.com/gostix67/kinomaniak/actions/workflows/ci.yml) · [Telegram](https://t.me/KinomaniakQazaqBot) · [Демо на ПК](demo/telegram-desktop.mp4) · [Спецификация](SPEC.md) · [Результаты 5 прогонов](local_results.json)
+[![CI](https://github.com/gostix67/kinomaniak/actions/workflows/ci.yml/badge.svg)](https://github.com/gostix67/kinomaniak/actions/workflows/ci.yml) · [Telegram](https://t.me/KinomaniakQazaqBot) · [Видео с телефона · 56 с](https://raw.githubusercontent.com/gostix67/kinomaniak/master/demo/telegram-phone.mp4) · [Спецификация](SPEC.md) · [Результаты 5 прогонов](local_results.json)
 
 > «Хочу комедию на казахском до двух часов».
 
@@ -13,7 +13,7 @@
 | Common | [Каталог](films.json), [тесты](tests/test_kino.py) и [журнал вызовов](calls.jsonl) |
 | Rare | [Фильтры](kino.py#L102), [30 запросов](queries.json) и сравнение двух моделей по три прогона |
 | Epic | [Расширенный каталог](films_big.json), [предварительный поиск](kino.py#L551) и [сравнение стратегий](epic_compare.py) |
-| Legendary | [Диалог](bot.py), [тесты Telegram](tests/test_bot.py), [план](PLAN.md), [CI](.github/workflows/ci.yml) и [пять прогонов](local_results.json). Для ручной приёмки осталось видео с телефона. |
+| Legendary | [Диалог](bot.py), [тесты Telegram](tests/test_bot.py), [план](PLAN.md), [CI](.github/workflows/ci.yml) и [пять прогонов](local_results.json). [Демонстрация на телефоне](demo/telegram-phone.mp4). |
 
 ## Быстрый старт
 
@@ -39,7 +39,11 @@ uv run pytest -q             # модульные тесты (без обращ�
 
 ## Telegram
 
-[Открыть Киноманьяк](https://t.me/KinomaniakQazaqBot) · [Демонстрация в Telegram Desktop, 33 секунды](demo/telegram-desktop.mp4)
+**[Смотреть запись с телефона, 56 секунд](https://raw.githubusercontent.com/gostix67/kinomaniak/master/demo/telegram-phone.mp4)** · [Файл MP4](demo/telegram-phone.mp4) · [Открыть бота](https://t.me/KinomaniakQazaqBot)
+
+На записи зритель просит комедию на казахском языке до двух часов. Бот предлагает «Бизнес по-казахски» (90 мин). После «Уже смотрел» он исключает этот фильм и находит «Бизнес по-казахски в Корее» (90 мин). На «Ещё» предлагает «Келинка Сабина» (104 мин). В конце зритель сбрасывает диалог командой `/reset`.
+
+В этом запросе жанр, язык и время указаны сразу. Уточнение для общего запроса и исключение фильма по названию проверяются отдельно в [тестах диалога](tests/test_bot.py). Доступна также [ранняя демонстрация в Telegram Desktop](demo/telegram-desktop.mp4).
 
 Добавьте в локальный файл `.env` строку `TELEGRAM_BOT_TOKEN=ваш_токен`. Запустите Ollama с моделью `qwen3.5:4b`, затем выполните `uv run bot.py`. Бот работает в личных чатах и обращается к Ollama на этом компьютере.
 
