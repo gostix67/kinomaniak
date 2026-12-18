@@ -6,7 +6,8 @@ import re
 import time
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
-from urllib.error import HTTPError, URLError
+from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
@@ -114,7 +115,7 @@ def main():
             if exc.code in (401, 404, 409):
                 raise SystemExit(f"Telegram вернул HTTP {exc.code}. Проверьте токен и другие запуски бота.") from None
             time.sleep(5)
-        except (URLError, TimeoutError, json.JSONDecodeError):
+        except (OSError, HTTPException, json.JSONDecodeError):
             time.sleep(5)
 
 
